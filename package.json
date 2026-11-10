@@ -1,0 +1,6 @@
+{
+  "name": "ders-zamani",
+  "private": true,
+  "type": "module",
+  "description": "Ders Zamanı — yalnızca testler için; uygulamanın kendisi derleme gerektirmez."
+}

@@ -1,0 +1,62 @@
+// Ders Zamanı service worker — çevrimdışı açılış ve sürümlü önbellek.
+// Yeni sürüm yayımlarken VERSION'ı artırın (js/app.js içindeki APP_VERSION ile aynı).
+// Değişen VERSION yeni bir önbellek adı üretir; etkinleşince eski önbellekler silinir.
+const VERSION = '1.0.0';
+const CACHE = `ders-zamani-${VERSION}`;
+const ASSETS = [
+  './',
+  './index.html',
+  './styles.css',
+  './js/app.js',
+  './js/model.js',
+  './js/time.js',
+  './manifest.webmanifest',
+  './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) =>
+      // HTTP önbelleğini atla: her sürüm dosyaların taze kopyasını alır
+      cache.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter((k) => k.startsWith('ders-zamani-') && k !== CACHE)
+      .map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (req.mode === 'navigate') {
+    // Sayfa açılışı: önbellekteki sürüm (çevrimdışı da çalışır)
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      return (await cache.match('./index.html')) || fetch(req);
+    })());
+    return;
+  }
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(req, { ignoreSearch: true });
+    if (hit) return hit;
+    return fetch(req);
+  })());
+});

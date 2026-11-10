@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Ders Zamanı</title>
+  <meta name="description" content="Ders bazında çalışma süresi takibi. Veriler yalnızca bu cihazda saklanır.">
+  <meta name="theme-color" content="#f7f2e8">
+  <meta name="color-scheme" content="light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Ders Zamanı">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div id="update-bar" class="update-bar" hidden>
+    <span>Yeni sürüm hazır.</span>
+    <button type="button" id="update-btn">Yenile</button>
+  </div>
+
+  <main id="app" class="app">
+    <!-- Ana sayfa -->
+    <section id="view-home" class="view" data-view="home">
+      <header class="top">
+        <h1>Ders Zamanı</h1>
+        <p id="today-label" class="muted"></p>
+      </header>
+
+      <div class="card timer-card" id="timer-card">
+        <label class="field-label" for="timer-course">Ders</label>
+        <select id="timer-course" class="select"></select>
+        <div class="clock" id="clock" aria-live="off">00:00:00</div>
+        <p class="timer-status" id="timer-status">Hazır</p>
+        <div class="timer-actions" id="timer-actions"></div>
+      </div>
+
+      <button type="button" class="add-btn" data-action="add-manual">+ Çalışma ekle</button>
+
+      <div class="card today-card">
+        <div class="row-between">
+          <h2>Bugünün emeği</h2>
+          <span class="big-num" id="today-total">0 dk</span>
+        </div>
+        <div id="today-bars" class="bars"></div>
+      </div>
+
+      <h2 class="section-title">Dersler</h2>
+      <div id="course-cards" class="course-cards"></div>
+    </section>
+
+    <!-- İstatistik -->
+    <section id="view-stats" class="view" data-view="stats" hidden>
+      <header class="top"><h1>İstatistik</h1></header>
+      <div class="tiles" id="stat-tiles"></div>
+      <div class="segmented" role="tablist" id="period-tabs">
+        <button type="button" role="tab" data-period="today">Bugün</button>
+        <button type="button" role="tab" data-period="week">Hafta</button>
+        <button type="button" role="tab" data-period="month">Ay</button>
+        <button type="button" role="tab" data-period="semester">Dönem</button>
+      </div>
+      <div class="card">
+        <p class="muted small" id="period-range"></p>
+        <div id="period-bars" class="bars"></div>
+      </div>
+    </section>
+
+    <!-- Günlük -->
+    <section id="view-log" class="view" data-view="log" hidden>
+      <header class="top row-between">
+        <h1>Günlük</h1>
+        <button type="button" class="add-btn small" data-action="add-manual">+ Çalışma ekle</button>
+      </header>
+      <div id="log-list"></div>
+    </section>
+
+    <!-- Ayarlar -->
+    <section id="view-settings" class="view" data-view="settings" hidden>
+      <header class="top"><h1>Ayarlar</h1></header>
+
+      <h2 class="section-title">Dersler</h2>
+      <div class="card" id="course-admin"></div>
+      <button type="button" class="ghost-btn" id="add-course-btn">+ Ders ekle</button>
+
+      <h2 class="section-title">Dönem</h2>
+      <form class="card" id="semester-form" novalidate>
+        <div class="two-col">
+          <label>Başlangıç<input type="date" id="sem-start" class="input" required></label>
+          <label>Bitiş<input type="date" id="sem-end" class="input" required></label>
+        </div>
+        <button type="submit" class="primary-btn">Dönemi kaydet</button>
+      </form>
+
+      <h2 class="section-title">Yedek</h2>
+      <div class="card">
+        <button type="button" class="primary-btn" id="export-btn">Yedeği indir</button>
+        <button type="button" class="ghost-btn" id="import-btn">Yedeği geri yükle</button>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+        <p class="muted small">Yedek bir JSON dosyasıdır. Geri yükleme bu cihazdaki verilerin yerini alır.</p>
+      </div>
+
+      <p class="muted small about">Veriler yalnızca bu cihazda saklanır; hiçbir sunucuya gönderilmez. Hesap, reklam veya takip yok.<br>Sürüm <span id="app-version"></span></p>
+    </section>
+  </main>
+
+  <nav class="tabbar" id="tabbar" aria-label="Bölümler">
+    <button type="button" data-tab="home" aria-current="page"><span class="ti">◷</span>Bugün</button>
+    <button type="button" data-tab="stats"><span class="ti">▥</span>İstatistik</button>
+    <button type="button" data-tab="log"><span class="ti">☰</span>Günlük</button>
+    <button type="button" data-tab="settings"><span class="ti">⚙︎</span>Ayarlar</button>
+  </nav>
+
+  <div id="sheet-root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

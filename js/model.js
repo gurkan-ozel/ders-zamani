@@ -1,0 +1,365 @@
+// Veri modeli, doğrulama, eski yedeklerin taşınması ve localStorage kaydı.
+// Arayüzden bağımsızdır; DOM'a dokunmaz.
+
+import { parseISODate, toISODate, parseHHMM, startOfDay, addDays, MINUTE } from './time.js';
+
+export const SCHEMA_VERSION = 2;
+export const STORAGE_KEY = 'dersZamani.v2';
+export const CORRUPT_KEY = 'dersZamani.bozukKayit';
+export const PREVIOUS_KEY = 'dersZamani.iceAktarmaOncesi';
+
+export const PALETTE = ['#66836a', '#8aa37b', '#4f7c8a', '#7b6fa6', '#b5838d',
+  '#c08552', '#d4a24c', '#9c6b4e', '#5b6c5d', '#474747'];
+
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const MIN_TS = Date.UTC(2000, 0, 1);
+const MAX_TS = Date.UTC(2100, 0, 1);
+const MAX_SEGMENT = 7 * 24 * 60 * MINUTE;
+export const MAX_MANUAL_MIN = 23 * 60 + 59;
+export const MAX_NAME = 40;
+
+export class DataError extends Error {}
+
+export function uid() {
+  if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+export function cleanName(name) {
+  if (typeof name !== 'string') return '';
+  // kontrol karakterlerini at, boşlukları sadeleştir
+  return name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+}
+
+export function defaultSemester(now) {
+  const d = new Date(now);
+  const y = d.getFullYear(), m = d.getMonth();
+  if (m >= 8) return { start: `${y}-09-01`, end: `${y + 1}-01-31` };
+  if (m === 0) return { start: `${y - 1}-09-01`, end: `${y}-01-31` };
+  return { start: `${y}-02-01`, end: `${y}-06-30` };
+}
+
+export function defaultState(now = Date.now()) {
+  return {
+    courses: [{ id: 'psyc100', name: 'PSYC 100', color: '#66836a' }],
+    sessions: [],
+    active: null,
+    semester: defaultSemester(now),
+  };
+}
+
+// ---------- Doğrulama / taşıma ----------
+
+function validSegment(g) {
+  return g && typeof g === 'object'
+    && Number.isFinite(g.start) && Number.isFinite(g.end)
+    && g.start >= MIN_TS && g.end <= MAX_TS
+    && g.end > g.start && g.end - g.start <= MAX_SEGMENT;
+}
+
+function cleanSegments(list) {
+  if (!Array.isArray(list)) return { segs: [], dropped: 0 };
+  const segs = [];
+  let dropped = 0;
+  for (const g of list) {
+    if (validSegment(g)) segs.push({ start: g.start, end: g.end });
+    else dropped++;
+  }
+  segs.sort((a, b) => a.start - b.start);
+  return { segs, dropped };
+}
+
+// Ham (yedekten ya da localStorage'dan gelen) veriyi doğrular ve v2 durumuna çevirir.
+// Sürüm 1 (eski) yedeklerde "source" alanı yoktur: bunlar kronometre kaydı sayılır.
+// Kurtarılamayan bir sorun varsa DataError fırlatır.
+export function normalize(raw, now = Date.now()) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new DataError('Dosya bir Ders Zamanı yedeği gibi görünmüyor.');
+  }
+  if (raw.app !== undefined && raw.app !== 'ders-zamani') {
+    throw new DataError('Bu dosya başka bir uygulamaya ait.');
+  }
+  if (raw.version !== undefined) {
+    if (!Number.isInteger(raw.version) || raw.version < 1) {
+      throw new DataError('Yedek sürümü okunamadı.');
+    }
+    if (raw.version > SCHEMA_VERSION) {
+      throw new DataError('Bu yedek uygulamanın daha yeni bir sürümüyle alınmış. Önce uygulamayı güncelleyin.');
+    }
+  }
+  if (!Array.isArray(raw.courses)) {
+    throw new DataError('Yedekte ders listesi bulunamadı.');
+  }
+  if (raw.sessions !== undefined && !Array.isArray(raw.sessions)) {
+    throw new DataError('Yedekteki oturum listesi bozuk.');
+  }
+
+  const warnings = [];
+  const courses = [];
+  const seenCourse = new Set();
+  let usedColors = 0;
+  for (const c of raw.courses) {
+    if (!c || typeof c !== 'object') continue;
+    const id = typeof c.id === 'string' && c.id.trim() && c.id.length <= 100 ? c.id : null;
+    const name = cleanName(c.name);
+    if (!id || !name || seenCourse.has(id)) continue;
+    seenCourse.add(id);
+    const color = typeof c.color === 'string' && COLOR_RE.test(c.color)
+      ? c.color.toLowerCase() : PALETTE[usedColors % PALETTE.length];
+    usedColors++;
+    courses.push({ id, name, color });
+  }
+  const skippedCourses = raw.courses.length - courses.length;
+  if (skippedCourses > 0) warnings.push(`${skippedCourses} geçersiz ders atlandı.`);
+  if (courses.length === 0) {
+    throw new DataError('Yedekte geçerli bir ders yok.');
+  }
+
+  const sessions = [];
+  const seenSession = new Set();
+  let skippedSessions = 0;
+  let droppedSegments = 0;
+  for (const s of raw.sessions || []) {
+    if (!s || typeof s !== 'object' || !seenCourse.has(s.courseId)) { skippedSessions++; continue; }
+    const { segs, dropped } = cleanSegments(s.segments);
+    droppedSegments += dropped;
+    if (segs.length === 0) { skippedSessions++; continue; }
+    let id = typeof s.id === 'string' && s.id && s.id.length <= 100 ? s.id : uid();
+    if (seenSession.has(id)) id = uid();
+    seenSession.add(id);
+    const source = s.source === 'manual' ? 'manual' : 'timer';
+    const out = { id, courseId: s.courseId, source, segments: segs };
+    if (Number.isFinite(s.createdAt)) out.createdAt = s.createdAt;
+    if (source === 'manual' && typeof s.date === 'string' && parseISODate(s.date) != null) out.date = s.date;
+    sessions.push(out);
+  }
+  if (skippedSessions > 0) warnings.push(`${skippedSessions} geçersiz oturum atlandı.`);
+  if (droppedSegments > 0) warnings.push(`${droppedSegments} geçersiz zaman parçası atlandı.`);
+
+  let active = null;
+  if (raw.active && typeof raw.active === 'object') {
+    const a = raw.active;
+    if (seenCourse.has(a.courseId)) {
+      const { segs } = cleanSegments(a.segments);
+      let runningSince = null;
+      if (Number.isFinite(a.runningSince) && a.runningSince >= MIN_TS) {
+        if (a.runningSince <= now + MINUTE) runningSince = a.runningSince;
+        else warnings.push('Gelecek tarihli çalışan kronometre durduruldu.');
+      }
+      active = { courseId: a.courseId, segments: segs, runningSince };
+    } else {
+      warnings.push('Aktif kronometrenin dersi bulunamadı; kronometre sıfırlandı.');
+    }
+  }
+
+  let semester = defaultSemester(now);
+  if (raw.semester && typeof raw.semester === 'object') {
+    const s = parseISODate(raw.semester.start);
+    const e = parseISODate(raw.semester.end);
+    if (s != null && e != null && e >= s) semester = { start: raw.semester.start, end: raw.semester.end };
+    else warnings.push('Dönem tarihleri geçersizdi; varsayılan dönem kullanıldı.');
+  }
+
+  sessions.sort((a, b) => a.segments[0].start - b.segments[0].start);
+  return { state: { courses, sessions, active, semester }, warnings };
+}
+
+export function parseBackupText(text, now = Date.now()) {
+  if (typeof text !== 'string' || !text.trim()) throw new DataError('Dosya boş.');
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new DataError('Dosya geçerli bir JSON değil; bozuk olabilir.');
+  }
+  return normalize(raw, now);
+}
+
+export function exportData(state, now = Date.now()) {
+  return {
+    app: 'ders-zamani',
+    version: SCHEMA_VERSION,
+    exportedAt: new Date(now).toISOString(),
+    courses: state.courses.map((c) => ({ ...c })),
+    sessions: state.sessions.map((s) => ({ ...s, segments: s.segments.map((g) => ({ ...g })) })),
+    active: state.active
+      ? { ...state.active, segments: state.active.segments.map((g) => ({ ...g })) }
+      : null,
+    semester: { ...state.semester },
+  };
+}
+
+export function backupFileName(now = Date.now()) {
+  return `ders-zamani-yedek-${toISODate(now)}.json`;
+}
+
+// ---------- Kalıcı kayıt ----------
+
+// Okuma: bozuk kayıt varsa üzerine yazmadan önce ayrı bir anahtara kopyalanır.
+export function load(storage, now = Date.now()) {
+  let text = null;
+  try { text = storage.getItem(STORAGE_KEY); } catch { /* erişilemiyor */ }
+  if (text == null) return { state: defaultState(now), warnings: [], fresh: true };
+  try {
+    const { state, warnings } = parseBackupText(text, now);
+    return { state, warnings, fresh: false };
+  } catch {
+    try { storage.setItem(CORRUPT_KEY, text); } catch { /* yer yok */ }
+    return {
+      state: defaultState(now),
+      warnings: ['Kayıtlı veriler okunamadı. Ham kopya ayrı saklandı; varsa yedeğinizi geri yükleyin.'],
+      fresh: true,
+    };
+  }
+}
+
+export function save(storage, state) {
+  storage.setItem(STORAGE_KEY, JSON.stringify(exportData(state)));
+}
+
+// ---------- Dersler ----------
+
+export function addCourse(state, name, color) {
+  const n = cleanName(name);
+  if (!n) throw new DataError('Ders adı boş olamaz.');
+  if (state.courses.some((c) => c.name.toLocaleLowerCase('tr') === n.toLocaleLowerCase('tr'))) {
+    throw new DataError('Bu adda bir ders zaten var.');
+  }
+  const col = COLOR_RE.test(color || '') ? color.toLowerCase() : PALETTE[state.courses.length % PALETTE.length];
+  const course = { id: uid(), name: n, color: col };
+  state.courses.push(course);
+  return course;
+}
+
+export function renameCourse(state, id, name) {
+  const c = findCourse(state, id);
+  const n = cleanName(name);
+  if (!n) throw new DataError('Ders adı boş olamaz.');
+  if (state.courses.some((o) => o.id !== id && o.name.toLocaleLowerCase('tr') === n.toLocaleLowerCase('tr'))) {
+    throw new DataError('Bu adda bir ders zaten var.');
+  }
+  c.name = n;
+}
+
+export function setCourseColor(state, id, color) {
+  if (!COLOR_RE.test(color || '')) throw new DataError('Geçersiz renk.');
+  findCourse(state, id).color = color.toLowerCase();
+}
+
+export function deleteCourse(state, id) {
+  findCourse(state, id);
+  if (state.courses.length <= 1) throw new DataError('En az bir ders kalmalı.');
+  const removed = state.sessions.filter((s) => s.courseId === id).length;
+  state.courses = state.courses.filter((c) => c.id !== id);
+  state.sessions = state.sessions.filter((s) => s.courseId !== id);
+  if (state.active && state.active.courseId === id) state.active = null;
+  return removed;
+}
+
+export function findCourse(state, id) {
+  const c = state.courses.find((x) => x.id === id);
+  if (!c) throw new DataError('Ders bulunamadı.');
+  return c;
+}
+
+export function sessionCountFor(state, id) {
+  return state.sessions.filter((s) => s.courseId === id).length;
+}
+
+// ---------- Kronometre ----------
+// active = { courseId, segments: [{start,end}], runningSince: ms | null }
+// Çalışırken runningSince dolu; duraklatınca açık parça kapatılıp segments'e eklenir.
+
+export function startTimer(state, courseId, now) {
+  if (state.active) throw new DataError('Zaten açık bir kronometre var.');
+  findCourse(state, courseId);
+  state.active = { courseId, segments: [], runningSince: now };
+}
+
+export function pauseTimer(state, now) {
+  const a = state.active;
+  if (!a || a.runningSince == null) return;
+  if (now > a.runningSince) a.segments.push({ start: a.runningSince, end: now });
+  a.runningSince = null;
+}
+
+export function resumeTimer(state, now) {
+  const a = state.active;
+  if (!a || a.runningSince != null) return;
+  a.runningSince = now;
+}
+
+// Kronometreyi kapatır ve oturumu kaydeder. 1 saniyeden kısa oturumlar kaydedilmez.
+export function finishTimer(state, now) {
+  const a = state.active;
+  if (!a) return null;
+  pauseTimer(state, now);
+  state.active = null;
+  const segs = a.segments.filter((g) => g.end > g.start);
+  const total = segs.reduce((t, g) => t + g.end - g.start, 0);
+  if (total < 1000) return null;
+  const session = { id: uid(), courseId: a.courseId, source: 'timer', segments: segs, createdAt: now };
+  state.sessions.push(session);
+  return session;
+}
+
+export function discardTimer(state) {
+  state.active = null;
+}
+
+// ---------- Manuel kayıt ----------
+// input = { courseId, date: 'YYYY-MM-DD', startTime?: 'HH:MM', hours, minutes }
+// Başlangıç saati verilirse kayıt o saatte başlar. Verilmezse kayıt seçilen günün içinde kalacak
+// şekilde yerleştirilir (bugünse "şimdi"de biter), böylece tamamı o güne yazılır.
+export function addManual(state, input, now) {
+  findCourse(state, input.courseId);
+  const day = parseISODate(input.date);
+  if (day == null) throw new DataError('Geçerli bir tarih seçin.');
+  if (day > startOfDay(now)) throw new DataError('Gelecekteki bir tarihe kayıt eklenemez.');
+  const h = Number(input.hours), m = Number(input.minutes);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || m < 0 || m > 59) {
+    throw new DataError('Süreyi saat ve dakika olarak girin.');
+  }
+  const total = h * 60 + m;
+  if (total <= 0) throw new DataError('Süre 0 dakika olamaz.');
+  if (total > MAX_MANUAL_MIN) throw new DataError('Süre en fazla 23 saat 59 dakika olabilir.');
+  const dur = total * MINUTE;
+  const dayEnd = addDays(day, 1);
+
+  let start;
+  if (input.startTime) {
+    const mins = parseHHMM(input.startTime);
+    if (mins == null) throw new DataError('Başlangıç saati geçersiz.');
+    const d = new Date(day);
+    d.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
+    start = d.getTime();
+  } else if (day === startOfDay(now)) {
+    const end = Math.floor(now / MINUTE) * MINUTE;
+    start = Math.max(day, end - dur);
+  } else {
+    const noon = new Date(day); noon.setHours(12, 0, 0, 0);
+    start = Math.max(day, Math.min(noon.getTime(), dayEnd - dur));
+  }
+  const session = {
+    id: uid(), courseId: input.courseId, source: 'manual', date: input.date,
+    segments: [{ start, end: start + dur }], createdAt: now,
+  };
+  state.sessions.push(session);
+  state.sessions.sort((a, b) => a.segments[0].start - b.segments[0].start);
+  return session;
+}
+
+export function deleteSession(state, id) {
+  const before = state.sessions.length;
+  state.sessions = state.sessions.filter((s) => s.id !== id);
+  return state.sessions.length < before;
+}
+
+// ---------- Dönem ----------
+
+export function setSemester(state, start, end) {
+  const s = parseISODate(start), e = parseISODate(end);
+  if (s == null || e == null) throw new DataError('Geçerli tarihler seçin.');
+  if (e < s) throw new DataError('Dönem bitişi başlangıçtan önce olamaz.');
+  state.semester = { start, end };
+}
