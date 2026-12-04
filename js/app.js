@@ -3,14 +3,16 @@
 
 import * as M from './model.js';
 import * as T from './time.js';
+import * as I from './insights.js';
 import { createSync } from './sync.js';
 
-export const APP_VERSION = '1.1.2'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.2.0'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 
 let state;
 let view = 'home';
 let period = 'week';
+let statsSem = 'current'; // İstatistik'te seçili dönem: 'current' ya da geçmiş dönemin id'si
 let lastDay = T.startOfDay(Date.now());
 let sync;
 
@@ -196,7 +198,52 @@ function renderHomeNumbers() {
   },
   el('span', { class: 'cc-name', text: c.name }),
   el('span', { class: 'cc-line' }, 'Bugün', el('b', { text: T.formatDuration(todayTotals.get(c.id) || 0) })),
-  el('span', { class: 'cc-line' }, 'Bu hafta', el('b', { text: T.formatDuration(weekTotals.get(c.id) || 0) })))));
+  el('span', { class: 'cc-line' }, 'Bu hafta', el('b', { text: T.formatDuration(weekTotals.get(c.id) || 0) })),
+  c.goalMin ? goalProgress(weekTotals.get(c.id) || 0, c.goalMin) : null)));
+
+  renderStreak(t, all);
+  renderExamCard(t, weekTotals);
+}
+
+function goalProgress(ms, goalMin) {
+  const goal = goalMin * T.MINUTE;
+  const pct = Math.min(100, Math.round((ms / goal) * 100));
+  const done = ms >= goal;
+  return el('span', { class: 'cc-goal' + (done ? ' done' : ''), 'data-goal': '' },
+    el('span', { class: 'cc-goal-track' }, el('span', { class: 'cc-goal-fill', style: { width: `${pct}%` } })),
+    el('span', { class: 'cc-goal-text', text: done ? `Hedef tamam · ${T.formatDuration(goal)}` : `Hedef %${pct} · ${T.formatDuration(goal)}` }));
+}
+
+function renderStreak(t, all) {
+  const chip = $('#streak-chip');
+  const minMin = state.settings?.streakMin ?? M.DEFAULT_STREAK_MIN;
+  const st = I.streak(all, t, minMin);
+  chip.hidden = false;
+  const todayMs = T.totalsByCourse(all, T.rangeFor('today', t));
+  let today = 0;
+  for (const v of todayMs.values()) today += v;
+  chip.classList.toggle('done', st.todayDone);
+  chip.replaceChildren(
+    el('span', { text: st.current > 0 ? `🔥 ${st.current} günlük seri` : '🔥 Seri başlat' }),
+    el('span', { class: 'muted', text: st.todayDone ? ' · bugün ✓' : ` · bugün ${Math.floor(today / T.MINUTE)}/${minMin} dk` }));
+  chip.dataset.best = st.best;
+  chip.dataset.current = st.current;
+  chip.dataset.rest = st.restUsed ? '1' : '';
+}
+
+function renderExamCard(t, weekTotals) {
+  const list = I.upcomingExams(state.exams, t);
+  $('#exam-card').hidden = list.length === 0;
+  $('#exam-list').replaceChildren(...list.map((x) => {
+    const c = courseById(x.courseId);
+    const when = x.days === 0 ? 'Bugün!' : x.days === 1 ? 'Yarın' : `${x.days} gün`;
+    return el('div', { class: 'exam-item' + (x.days <= 3 ? ' soon' : ''), 'data-exam': x.id },
+      dot(c?.color),
+      el('div', { class: 'exam-main' },
+        el('div', { class: 'exam-title', text: `${c?.name ?? 'Ders'} · ${x.title}` }),
+        el('div', { class: 'muted small', text: `${T.formatDayMonth(T.parseISODate(x.date))} · bu hafta ${T.formatDuration(weekTotals.get(x.courseId) || 0)} çalıştın` })),
+      el('b', { class: 'exam-days', text: when }));
+  }));
 }
 
 function renderHome() {
@@ -219,12 +266,27 @@ function rangeLabel(kind, range) {
   return T.formatRangeShort(range);
 }
 
+// İstatistikte seçili dönem (geçmiş dönem silinmişse mevcut döneme döner).
+function selectedSemester() {
+  if (statsSem !== 'current') {
+    const s = (state.semesters || []).find((x) => x.id === statsSem);
+    if (s) return s;
+    statsSem = 'current';
+  }
+  return state.semester;
+}
+
+function currentSemesterName() {
+  return state.semester.name || M.semesterName(state.semester.start);
+}
+
 function renderStats() {
   const t = now();
   const all = sessionsWithActive(t);
+  const sem = selectedSemester();
   const tiles = $('#stat-tiles');
   tiles.replaceChildren(...PERIODS.map(([k, label]) => {
-    const r = T.rangeFor(k, t, state.semester);
+    const r = T.rangeFor(k, t, k === 'semester' ? sem : state.semester);
     const total = [...T.totalsByCourse(all, r).values()].reduce((a, b) => a + b, 0);
     return el('div', { class: 'tile', 'data-tile': k },
       el('div', { class: 't-label', text: label }),
@@ -234,12 +296,139 @@ function renderStats() {
   for (const b of document.querySelectorAll('#period-tabs button')) {
     b.setAttribute('aria-selected', b.dataset.period === period ? 'true' : 'false');
   }
-  const r = T.rangeFor(period, t, state.semester);
+  const semSel = $('#stats-sem');
+  const past = state.semesters || [];
+  semSel.hidden = period !== 'semester' || past.length === 0;
+  if (!semSel.hidden) {
+    semSel.replaceChildren(
+      el('option', { value: 'current', text: `${currentSemesterName()} (şimdiki)` }),
+      ...past.slice().reverse().map((x) => el('option', { value: x.id, text: x.name })));
+    semSel.value = statsSem;
+  }
+  const r = T.rangeFor(period, t, sem);
   $('#period-range').textContent = rangeLabel(period, r);
   renderBars($('#period-bars'), T.totalsByCourse(all, r), {
     includeZero: true,
     emptyText: 'Bu aralıkta kayıt yok.',
   });
+  renderReflectionStats(r);
+  renderTrend(t, all);
+  renderHeatmap(t, all, sem);
+  renderCompare(t, all);
+}
+
+const RATING_LABELS = { overall: 'Genel', boredom: 'Sıkılma', productivity: 'Verim' };
+
+function renderReflectionStats(range) {
+  const box = $('#reflect-stats');
+  const st = I.reflectionStats(state.sessions, range);
+  $('#reflect-range').textContent = `${PERIODS.find(([k]) => k === period)[1]} · ${st.rated} değerlendirilmiş oturum`;
+  if (!st.rated) {
+    box.replaceChildren(el('p', { class: 'empty', text: 'Bu aralıkta değerlendirme yok. Oturumu bitirirken ya da Günlük’te kayda dokunarak ekleyebilirsin.' }));
+    return;
+  }
+  box.replaceChildren(
+    el('div', { class: 'rating-avgs' }, M.RATING_KEYS.map((k) => el('div', { class: 'rating-avg', 'data-rating-avg': k },
+      el('span', { class: 'muted small', text: RATING_LABELS[k] }),
+      el('b', { text: st.avg[k] == null ? '–' : `${st.avg[k].toFixed(1).replace('.', ',')}/10` })))),
+    el('div', { class: 'mood-dist' }, M.MOODS.map((m, i) => el('span', { class: 'mood-count' + (st.moods[i] ? '' : ' zero') },
+      el('span', { class: 'mood-emoji', text: m }), el('b', { text: String(st.moods[i]) })))));
+}
+
+function renderTrend(t, all) {
+  const box = $('#trend');
+  const weeks = I.weeklyTrend(all, t, 12);
+  const max = Math.max(T.HOUR, ...weeks.map((w) => w.total));
+  const nonzero = weeks.filter((w) => w.total > 0);
+  const avg = nonzero.length ? weeks.reduce((a, w) => a + w.total, 0) / weeks.length : 0;
+  const cols = weeks.map((w, i) => {
+    const parts = state.courses
+      .filter((c) => (w.totals.get(c.id) || 0) > 0)
+      .map((c) => el('span', {
+        class: 'trend-part',
+        style: { height: `${((w.totals.get(c.id) || 0) / max) * 100}%`, background: safeColor(c.color) },
+      }));
+    const label = i === weeks.length - 1 ? 'Bu' : i % 3 === (weeks.length - 1) % 3 ? T.formatDayMonth(w.start).replace(/ (\S{3})\S*/, ' $1') : '';
+    return el('button', {
+      type: 'button', class: 'trend-col' + (i === weeks.length - 1 ? ' current' : ''),
+      'aria-label': `${T.formatDayMonth(w.start)} haftası: ${T.formatDuration(w.total)}`,
+      onclick: () => toast(`${T.formatRangeShort({ start: w.start, end: T.addDays(w.start, 7) })}: ${T.formatDuration(w.total)}`),
+    },
+    el('span', { class: 'trend-stack' }, parts),
+    el('span', { class: 'trend-label', text: label }));
+  });
+  box.replaceChildren(
+    el('div', { class: 'trend-cols' }, cols),
+    el('p', { class: 'muted small', text: nonzero.length ? `Haftalık ortalama ${T.formatDuration(avg)} · en yüksek ${T.formatDuration(Math.max(...weeks.map((w) => w.total)))}` : 'Son 12 haftada kayıt yok.' }));
+}
+
+// Isı haritası: sütunlar hafta (pzt–paz), renk yoğunluğu o günün toplam süresi.
+const HEAT_LEVELS = [0, 1, 30, 60, 120, 240]; // dakika eşikleri
+function heatLevel(ms) {
+  const m = ms / T.MINUTE;
+  let lvl = 0;
+  for (let i = 1; i < HEAT_LEVELS.length; i++) if (m >= HEAT_LEVELS[i]) lvl = i;
+  return lvl;
+}
+
+function renderHeatmap(t, all, sem) {
+  const box = $('#heatmap');
+  const r = T.rangeFor('semester', t, sem);
+  const today = T.startOfDay(t);
+  if (r.end <= r.start) { box.replaceChildren(el('p', { class: 'empty', text: 'Dönem tarihleri ayarlanmadı.' })); return; }
+  const lastDay = Math.min(T.addDays(r.end, -1), today);
+  let first = T.startOfWeek(r.start);
+  const MAX_WEEKS = 26;
+  const lastWeek = T.startOfWeek(lastDay);
+  if ((lastWeek - first) / (7 * 24 * T.HOUR) >= MAX_WEEKS) first = T.addDays(lastWeek, -7 * (MAX_WEEKS - 1));
+  const totals = I.dailyTotals(all, first, T.addDays(lastWeek, 7));
+  $('#heatmap-range').textContent = `${sem === state.semester ? currentSemesterName() : sem.name} · ${T.formatRangeShort(r)}`;
+  const cols = [];
+  for (let w = first; w <= lastWeek; w = T.addDays(w, 7)) {
+    const cells = [];
+    for (let d = 0; d < 7; d++) {
+      const day = T.addDays(w, d);
+      const inRange = day >= r.start && day < r.end && day <= today;
+      const v = totals.get(day) || 0;
+      cells.push(el('span', {
+        class: `heat-cell l${inRange ? heatLevel(v) : 0}` + (inRange ? '' : ' out') + (day === today ? ' today' : ''),
+        'data-day': T.toISODate(day),
+        title: `${T.formatDayMonth(day)}: ${T.formatDuration(v)}`,
+        onclick: inRange ? () => toast(`${T.formatDateLong(day)}: ${T.formatDuration(v)}`) : null,
+      }));
+    }
+    cols.push(el('div', { class: 'heat-col' }, cells));
+  }
+  const legend = el('div', { class: 'heat-legend muted small' }, 'Az',
+    [0, 1, 2, 3, 4, 5].map((l) => el('span', { class: `heat-cell l${l}` })), 'Çok');
+  box.replaceChildren(
+    el('div', { class: 'heatmap' },
+      el('div', { class: 'heat-days muted' }, ['Pt', '', 'Ça', '', 'Cu', '', 'Pz'].map((d) => el('span', { text: d }))),
+      el('div', { class: 'heat-grid' }, cols)),
+    legend);
+  const grid = box.querySelector('.heat-grid');
+  grid.scrollLeft = grid.scrollWidth;
+}
+
+function renderCompare(t, all) {
+  const past = state.semesters || [];
+  $('#compare-card').hidden = past.length === 0;
+  if (!past.length) return;
+  const list = [
+    ...past.map((x) => ({ name: x.name, sem: x })),
+    { name: `${currentSemesterName()} (şimdiki)`, sem: state.semester },
+  ].filter((x) => !(x.sem !== state.semester && x.sem.start === state.semester.start && x.sem.end === state.semester.end));
+  const rows = list.map((x) => ({ ...x, sum: I.semesterSummary(all, x.sem, t) }));
+  const max = Math.max(T.MINUTE, ...rows.map((r) => r.sum.total));
+  $('#sem-compare').replaceChildren(...rows.reverse().map(({ name, sum }) => {
+    const top = sum.topId ? courseById(sum.topId) : null;
+    return el('div', { class: 'bar-row', 'data-compare': '' },
+      el('div', { class: 'bar-head' },
+        el('span', { class: 'bar-name' }, el('span', { text: name })),
+        el('span', { class: 'bar-val', text: T.formatDuration(sum.total) })),
+      el('div', { class: 'bar-track' }, el('div', { class: 'bar-fill', style: { width: `${(sum.total / max) * 100}%`, background: 'var(--accent)' } })),
+      el('div', { class: 'muted small compare-sub', text: `Haftada ort. ${T.formatDuration(sum.weeklyAvg)}${top ? ` · en çok ${top.name}` : ''}` }));
+  }));
 }
 
 // ---------- Günlük ----------
@@ -275,14 +464,18 @@ function logItem(s) {
   const manual = s.source === 'manual';
   const crossesDay = T.startOfDay(last - 1) !== T.startOfDay(first);
   const span = `${T.formatTime(first)}–${T.formatTime(last)}${crossesDay ? ' (+1 gün)' : ''}`;
-  return el('div', { class: 'log-item', 'data-session': s.id },
+  const r = s.ratings || {};
+  const scores = M.RATING_KEYS.filter((k) => r[k]).map((k) => `${RATING_LABELS[k]} ${r[k]}`).join(' · ');
+  return el('div', { class: 'log-item', 'data-session': s.id, role: 'button', tabindex: '0', 'aria-label': `${c?.name ?? 'Ders'} kaydını düzenle` },
     dot(c?.color),
     el('div', { class: 'log-main' },
-      el('div', { class: 'log-title', text: c?.name ?? 'Ders' }),
+      el('div', { class: 'log-title' }, s.mood ? el('span', { class: 'log-mood', text: M.MOODS[s.mood - 1] }) : null, c?.name ?? 'Ders'),
       el('div', { class: 'log-sub' },
         el('span', { text: span }),
         el('span', { class: 'badge' + (manual ? ' manual' : ''), text: manual ? 'Manuel kayıt' : 'Kronometre' }),
-        !manual && s.segments.length > 1 ? el('span', { text: `${s.segments.length} parça` }) : null)),
+        !manual && s.segments.length > 1 ? el('span', { text: `${s.segments.length} parça` }) : null,
+        scores ? el('span', { class: 'log-scores', text: scores }) : null),
+      s.note ? el('div', { class: 'log-note', text: s.note }) : null),
     el('span', { class: 'log-dur', text: T.formatDuration(T.segmentsTotal(s.segments)) }),
     el('button', { type: 'button', class: 'icon-btn', 'data-delete': s.id, 'aria-label': 'Kaydı sil', text: '🗑' }));
 }
@@ -314,12 +507,61 @@ function renderSettings() {
       }),
       input,
       el('button', {
+        type: 'button', class: 'goal-btn' + (c.goalMin ? ' set' : ''), 'data-goal-btn': c.id,
+        'aria-label': `${c.name} haftalık hedef`,
+        text: c.goalMin ? `🎯 ${T.formatDuration(c.goalMin * T.MINUTE)}` : '🎯 Hedef',
+        onclick: () => goalSheet(c),
+      }),
+      el('button', {
         type: 'button', class: 'icon-btn', 'aria-label': `${c.name} dersini sil`, text: '🗑',
         onclick: () => confirmDeleteCourse(c),
       }));
   }));
   if (document.activeElement?.id !== 'sem-start') $('#sem-start').value = state.semester.start;
   if (document.activeElement?.id !== 'sem-end') $('#sem-end').value = state.semester.end;
+  if (document.activeElement?.id !== 'sem-name') {
+    $('#sem-name').value = state.semester.name || '';
+    $('#sem-name').placeholder = M.semesterName(state.semester.start);
+  }
+
+  const t = now();
+  const exams = state.exams || [];
+  $('#exam-admin').replaceChildren(...(exams.length ? exams.map((x) => {
+    const c = courseById(x.courseId);
+    const d = I.daysUntil(x.date, t);
+    return el('div', { class: 'admin-row' + (d < 0 ? ' past' : ''), 'data-exam-row': x.id },
+      dot(c?.color),
+      el('div', { class: 'admin-main' },
+        el('div', { text: `${c?.name ?? 'Ders'} · ${x.title}` }),
+        el('div', { class: 'muted small', text: `${T.formatDateLong(T.parseISODate(x.date))}${d < 0 ? ' · geçti' : ''}` })),
+      el('button', {
+        type: 'button', class: 'icon-btn', 'aria-label': 'Sınavı sil', text: '🗑',
+        onclick: () => { M.deleteExam(state, x.id); commit(); toast('Sınav silindi.'); },
+      }));
+  }) : [el('p', { class: 'empty', text: 'Sınav eklenmedi. Eklediğin sınavlar ana sayfada geri sayımla görünür.' })]));
+
+  const sems = state.semesters || [];
+  $('#sem-admin').replaceChildren(...(sems.length ? sems.slice().reverse().map((x) => el('div', { class: 'admin-row', 'data-sem-row': x.id },
+    el('div', { class: 'admin-main' },
+      el('div', { text: x.name }),
+      el('div', { class: 'muted small', text: T.formatRangeShort(T.rangeFor('semester', t, x)) })),
+    el('button', {
+      type: 'button', class: 'icon-btn', 'aria-label': `${x.name} dönemini listeden kaldır`, text: '🗑',
+      onclick: async () => {
+        const ok = await confirmSheet({
+          title: `“${x.name}” listeden kaldırılsın mı?`,
+          message: 'Yalnızca dönem tanımı kaldırılır; o tarihlerdeki çalışma kayıtların silinmez.',
+          confirmText: 'Kaldır', danger: true,
+        });
+        if (ok) { M.deletePastSemester(state, x.id); commit(); }
+      },
+    }))) : [el('p', { class: 'empty', text: 'Henüz geçmiş dönem yok. Dönem tarihlerini değiştirdiğinde eski dönem buraya eklenir.' })]));
+
+  const sm = $('#streak-min');
+  const cur = state.settings?.streakMin ?? M.DEFAULT_STREAK_MIN;
+  const opts = [...new Set([15, 30, 45, 60, 90, 120, 180, cur])].sort((a, b) => a - b);
+  sm.replaceChildren(...opts.map((m) => el('option', { value: m, text: T.formatDuration(m * T.MINUTE) })));
+  sm.value = String(cur);
   renderSync();
 }
 
@@ -468,6 +710,139 @@ function messageSheet(title, message, details = []) {
   });
 }
 
+// ---------- Oturum değerlendirmesi ----------
+
+const RATING_QUESTIONS = {
+  overall: ['Genel olarak nasıl bir oturumdu?', '1 kötü · 10 harika'],
+  boredom: ['Ne kadar sıkıldın?', '1 hiç · 10 çok'],
+  productivity: ['Ne kadar verim aldın?', '1 hiç · 10 çok'],
+};
+const MOOD_LABELS = ['Berbat', 'Kötü', 'İdare eder', 'İyi', 'Süper'];
+
+// Hepsi isteğe bağlı: seçili olana tekrar dokunmak seçimi kaldırır.
+function reflectionFields(initial = {}) {
+  const val = {
+    mood: initial.mood ?? null,
+    ratings: { ...(initial.ratings || {}) },
+  };
+  const toggleRow = (cls, items, isOn, onTap) => {
+    const row = el('div', { class: cls });
+    const paint = () => { [...row.children].forEach((b, i) => b.setAttribute('aria-pressed', isOn(i) ? 'true' : 'false')); };
+    items.forEach((it, i) => row.append(el('button', {
+      type: 'button', ...it, onclick: () => { onTap(i); paint(); },
+    })));
+    paint();
+    return row;
+  };
+  const moodRow = toggleRow('mood-row', M.MOODS.map((m, i) => ({ text: m, 'aria-label': MOOD_LABELS[i], 'data-mood': i + 1 })),
+    (i) => val.mood === i + 1, (i) => { val.mood = val.mood === i + 1 ? null : i + 1; });
+  const scales = M.RATING_KEYS.map((k) => el('div', { class: 'form-field scale-field', 'data-scale': k },
+    el('span', { class: 'scale-q' }, RATING_QUESTIONS[k][0], el('span', { class: 'scale-hint', text: RATING_QUESTIONS[k][1] })),
+    toggleRow('scale-row', Array.from({ length: 10 }, (_, i) => ({ text: String(i + 1), 'aria-label': `${RATING_QUESTIONS[k][0]} ${i + 1}` })),
+      (i) => val.ratings[k] === i + 1, (i) => { if (val.ratings[k] === i + 1) delete val.ratings[k]; else val.ratings[k] = i + 1; })));
+  const note = el('textarea', {
+    class: 'input textarea', id: 'r-note', maxlength: M.MAX_NOTE, rows: 2,
+    placeholder: 'Ne çalıştın? (örn. Ch. 4 problem seti)',
+  });
+  note.value = initial.note || '';
+  const node = el('div', { class: 'reflection' },
+    el('div', { class: 'form-field' }, 'Nasıl hissettin?', moodRow),
+    scales,
+    el('label', { class: 'form-field' }, 'Not', note));
+  return { node, value: () => ({ note: note.value, mood: val.mood, ratings: { ...val.ratings } }) };
+}
+
+const hasReflection = (s) => !!(s.note || s.mood || (s.ratings && Object.keys(s.ratings).length));
+
+// Kronometre bitince açılır. Oturum zaten kaydedildi; bu pencere yalnızca değerlendirme ekler.
+function reflectionSheet(session) {
+  openSheet((sheet, close) => {
+    const c = courseById(session.courseId);
+    const f = reflectionFields(session);
+    sheet.append(
+      el('h3', { text: 'Oturum nasıldı?' }),
+      el('p', { class: 'muted small', text: `${c?.name ?? 'Ders'} · ${T.formatDuration(T.segmentsTotal(session.segments))} kaydedildi. Değerlendirme isteğe bağlı; boş bırakabilirsin.` }),
+      f.node,
+      el('div', { class: 'actions' },
+        el('button', {
+          type: 'button', class: 'primary-btn', text: 'Kaydet', 'data-reflect-save': '',
+          onclick: () => {
+            if (state.sessions.some((x) => x.id === session.id)) {
+              M.setReflection(state, session.id, f.value());
+              commit();
+              toast('Değerlendirme kaydedildi.');
+            }
+            close();
+          },
+        }),
+        el('button', { type: 'button', class: 'ghost-btn', text: 'Geç', 'data-reflect-skip': '', onclick: close })));
+  });
+}
+
+// Günlük'te kayda dokununca: ders, zaman ve değerlendirme düzenlenir.
+function editSessionSheet(s) {
+  const t = now();
+  const todayISO = T.toISODate(t);
+  const first = s.segments[0].start;
+  const totalMin = Math.max(1, Math.round(T.segmentsTotal(s.segments) / T.MINUTE));
+  const orig = {
+    date: T.toISODate(first), start: T.formatTime(first),
+    h: Math.min(23, Math.floor(totalMin / 60)), m: totalMin >= 24 * 60 ? 59 : totalMin % 60,
+  };
+  openSheet((sheet, close) => {
+    const course = el('select', { class: 'select', id: 'e-course' },
+      state.courses.map((c) => el('option', { value: c.id, text: c.name })));
+    course.value = s.courseId;
+    const date = el('input', { class: 'input', type: 'date', id: 'e-date', value: orig.date, max: todayISO });
+    const start = el('input', { class: 'input', type: 'time', id: 'e-start', value: orig.start });
+    const hours = el('select', { class: 'select', id: 'e-hours', 'aria-label': 'Saat' },
+      Array.from({ length: 24 }, (_, i) => el('option', { value: i, text: `${i} saat` })));
+    hours.value = String(orig.h);
+    const mins = el('select', { class: 'select', id: 'e-mins', 'aria-label': 'Dakika' },
+      Array.from({ length: 60 }, (_, i) => el('option', { value: i, text: `${i} dakika` })));
+    mins.value = String(orig.m);
+    const f = reflectionFields(s);
+    const error = el('p', { class: 'error', hidden: true });
+    const multi = s.segments.length > 1;
+    const form = el('form', { novalidate: true },
+      el('h3', { text: 'Kaydı düzenle' }),
+      el('label', { class: 'form-field' }, 'Ders', course),
+      el('div', { class: 'two-col' },
+        el('label', {}, 'Tarih', date),
+        el('label', {}, 'Başlangıç', start)),
+      el('div', { class: 'form-field' }, 'Süre', el('div', { class: 'stepper' }, hours, mins)),
+      multi ? el('p', { class: 'muted small', text: `Bu kayıt ${s.segments.length} parçadan oluşuyor. Tarih, saat ya da süreyi değiştirirsen tek parçaya birleşir.` }) : null,
+      el('details', { class: 'reflect-details', open: hasReflection(s) },
+        el('summary', { text: 'Değerlendirme (isteğe bağlı)' }), f.node),
+      error,
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'primary-btn', text: 'Kaydet' }),
+        el('button', { type: 'button', class: 'ghost-btn', text: 'Vazgeç', onclick: close })));
+    form.addEventListener('input', () => { error.hidden = true; });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const timingChanged = date.value !== orig.date || start.value !== orig.start
+        || Number(hours.value) !== orig.h || Number(mins.value) !== orig.m;
+      try {
+        if (timingChanged && !start.value) throw new M.DataError('Başlangıç saatini girin.');
+        M.updateSession(state, s.id, {
+          courseId: course.value,
+          timing: timingChanged ? { date: date.value, startTime: start.value, hours: Number(hours.value), minutes: Number(mins.value) } : undefined,
+          reflection: f.value(),
+        }, now());
+        commit();
+        close();
+        toast('Kayıt güncellendi.');
+      } catch (err) {
+        if (!(err instanceof M.DataError)) throw err;
+        error.textContent = err.message;
+        error.hidden = false;
+      }
+    });
+    sheet.append(form);
+  });
+}
+
 // ---------- Manuel çalışma ekleme ----------
 
 function manualSheet() {
@@ -486,6 +861,7 @@ function manualSheet() {
     mins.value = '0';
     const startTime = el('input', { class: 'input', type: 'time', id: 'm-start' });
     const error = el('p', { class: 'error', hidden: true });
+    const f = reflectionFields();
 
     const form = el('form', { novalidate: true },
       el('h3', { text: 'Çalışma ekle' }),
@@ -494,6 +870,8 @@ function manualSheet() {
       el('label', { class: 'form-field' }, 'Tarih', date),
       el('div', { class: 'form-field' }, 'Süre', el('div', { class: 'stepper' }, hours, mins)),
       el('label', { class: 'form-field' }, 'Başlangıç saati (isteğe bağlı)', startTime),
+      el('details', { class: 'reflect-details' },
+        el('summary', { text: 'Değerlendirme (isteğe bağlı)' }), f.node),
       error,
       el('div', { class: 'actions' },
         el('button', { type: 'submit', class: 'primary-btn', text: 'Kaydet' }),
@@ -505,7 +883,7 @@ function manualSheet() {
       try {
         const s = M.addManual(state, {
           courseId: course.value, date: date.value, startTime: startTime.value || '',
-          hours: Number(hours.value), minutes: Number(mins.value),
+          hours: Number(hours.value), minutes: Number(mins.value), reflection: f.value(),
         }, now());
         setSelectedCourse(course.value);
         commit();
@@ -515,6 +893,113 @@ function manualSheet() {
         if (!(err instanceof M.DataError)) throw err;
         error.textContent = err.message;
         error.hidden = false;
+      }
+    });
+    sheet.append(form);
+  });
+}
+
+// ---------- Hedef / sınav / geçmiş dönem ----------
+
+function goalSheet(c) {
+  openSheet((sheet, close) => {
+    const cur = c.goalMin || 0;
+    const hours = el('select', { class: 'select', id: 'g-hours', 'aria-label': 'Saat' },
+      Array.from({ length: 61 }, (_, i) => el('option', { value: i, text: `${i} saat` })));
+    hours.value = String(Math.min(60, Math.floor(cur / 60)) || (cur ? 0 : 5));
+    const mins = el('select', { class: 'select', id: 'g-mins', 'aria-label': 'Dakika' },
+      [0, 15, 30, 45].map((m) => el('option', { value: m, text: `${m} dakika` })));
+    mins.value = String([0, 15, 30, 45].includes(cur % 60) ? cur % 60 : 0);
+    const error = el('p', { class: 'error', hidden: true });
+    const save = (m) => {
+      try {
+        M.setCourseGoal(state, c.id, m);
+        commit();
+        close();
+        toast(m ? `${c.name}: haftalık hedef ${T.formatDuration(m * T.MINUTE)}.` : `${c.name}: hedef kaldırıldı.`);
+      } catch (err) {
+        if (!(err instanceof M.DataError)) throw err;
+        error.textContent = err.message; error.hidden = false;
+      }
+    };
+    const form = el('form', { novalidate: true },
+      el('h3', { text: `${c.name} · haftalık hedef` }),
+      el('p', { class: 'muted small', text: 'Hafta pazartesi başlar. İlerleme ana sayfadaki ders kartında görünür.' }),
+      el('div', { class: 'form-field' }, 'Hedef', el('div', { class: 'stepper' }, hours, mins)),
+      error,
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'primary-btn', text: 'Kaydet' }),
+        c.goalMin ? el('button', { type: 'button', class: 'ghost-btn', text: 'Hedefi kaldır', onclick: () => save(0) }) : null,
+        el('button', { type: 'button', class: 'ghost-btn', text: 'Vazgeç', onclick: close })));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const m = Number(hours.value) * 60 + Number(mins.value);
+      if (m === 0) { error.textContent = 'Hedef 0 olamaz. Kaldırmak için “Hedefi kaldır”a bas.'; error.hidden = false; return; }
+      save(m);
+    });
+    sheet.append(form);
+  });
+}
+
+function examSheet() {
+  openSheet((sheet, close) => {
+    const course = el('select', { class: 'select', id: 'x-course' },
+      state.courses.map((c) => el('option', { value: c.id, text: c.name })));
+    course.value = getSelectedCourse();
+    const title = el('input', { class: 'input', type: 'text', id: 'x-title', maxlength: M.MAX_NAME, placeholder: 'Ara sınav', autocomplete: 'off', list: 'x-titles' });
+    const titles = el('datalist', { id: 'x-titles' }, ['Ara sınav', 'Final', 'Quiz', 'Ödev teslimi', 'Proje'].map((v) => el('option', { value: v })));
+    const date = el('input', { class: 'input', type: 'date', id: 'x-date', min: T.toISODate(now()) });
+    const error = el('p', { class: 'error', hidden: true });
+    const form = el('form', { novalidate: true },
+      el('h3', { text: 'Sınav ekle' }),
+      el('label', { class: 'form-field' }, 'Ders', course),
+      el('label', { class: 'form-field' }, 'Ad', title, titles),
+      el('label', { class: 'form-field' }, 'Tarih', date),
+      error,
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'primary-btn', text: 'Ekle' }),
+        el('button', { type: 'button', class: 'ghost-btn', text: 'Vazgeç', onclick: close })));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      try {
+        const x = M.addExam(state, { courseId: course.value, title: title.value || 'Ara sınav', date: date.value });
+        commit();
+        close();
+        toast(`${courseById(x.courseId).name} · ${x.title} eklendi.`);
+      } catch (err) {
+        if (!(err instanceof M.DataError)) throw err;
+        error.textContent = err.message; error.hidden = false;
+      }
+    });
+    sheet.append(form);
+  });
+}
+
+function pastSemesterSheet() {
+  openSheet((sheet, close) => {
+    const name = el('input', { class: 'input', type: 'text', id: 'ps-name', maxlength: M.MAX_NAME, placeholder: 'Örn. 2026 Bahar', autocomplete: 'off' });
+    const start = el('input', { class: 'input', type: 'date', id: 'ps-start' });
+    const end = el('input', { class: 'input', type: 'date', id: 'ps-end' });
+    const error = el('p', { class: 'error', hidden: true });
+    const form = el('form', { novalidate: true },
+      el('h3', { text: 'Geçmiş dönem ekle' }),
+      el('p', { class: 'muted small', text: 'İstatistik’te bu dönemi seçip şimdiki dönemle karşılaştırabilirsin.' }),
+      el('label', { class: 'form-field' }, 'Ad', name),
+      el('div', { class: 'two-col' }, el('label', {}, 'Başlangıç', start), el('label', {}, 'Bitiş', end)),
+      error,
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'primary-btn', text: 'Ekle' }),
+        el('button', { type: 'button', class: 'ghost-btn', text: 'Vazgeç', onclick: close })));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      try {
+        const x = M.addPastSemester(state, { name: name.value, start: start.value, end: end.value });
+        commit();
+        close();
+        toast(`${x.name} eklendi.`);
+      } catch (err) {
+        if (!(err instanceof M.DataError)) throw err;
+        error.textContent = err.message; error.hidden = false;
       }
     });
     sheet.append(form);
@@ -610,18 +1095,28 @@ async function confirmDeleteCourse(c) {
 async function exportBackup() {
   const t = now();
   const text = JSON.stringify(M.exportData(state, t), null, 2);
-  const name = M.backupFileName(t);
-  const blob = new Blob([text], { type: 'application/json' });
+  if (await shareOrDownload(text, M.backupFileName(t), 'application/json')) toast('Yedek indirildi.');
+}
+
+async function exportCSV() {
+  const t = now();
+  if (!state.sessions.length) { toast('Henüz dışa aktarılacak kayıt yok.'); return; }
+  if (await shareOrDownload(I.toCSV(state), I.csvFileName(t), 'text/csv')) toast('CSV indirildi.');
+}
+
+// iOS'ta paylaşım sayfası, diğerlerinde indirme. İndirme bağlantısı kullanıldıysa true döner.
+async function shareOrDownload(text, name, type) {
+  const blob = new Blob([text], { type });
   const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (isIOS && typeof File === 'function' && navigator.canShare) {
-    const file = new File([blob], name, { type: 'application/json' });
+    const file = new File([blob], name, { type });
     if (navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: name });
-        return;
+        return false;
       } catch (e) {
-        if (e && e.name === 'AbortError') return;
+        if (e && e.name === 'AbortError') return false;
         // paylaşım başarısızsa indirme bağlantısına düş
       }
     }
@@ -632,7 +1127,7 @@ async function exportBackup() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  toast('Yedek indirildi.');
+  return true;
 }
 
 async function importBackupFile(file) {
@@ -711,8 +1206,8 @@ function timerAction(act) {
     else if (act === 'resume') M.resumeTimer(state, t);
     else if (act === 'finish') {
       const s = M.finishTimer(state, t);
-      toast(s ? `${courseById(s.courseId).name} · ${T.formatDuration(T.segmentsTotal(s.segments))} kaydedildi.`
-        : '1 saniyeden kısa olduğu için kaydedilmedi.');
+      if (s) setTimeout(() => reflectionSheet(s), 0);
+      else toast('1 saniyeden kısa olduğu için kaydedilmedi.');
     }
   } catch (e) {
     if (!(e instanceof M.DataError)) throw e;
@@ -763,9 +1258,19 @@ function bind() {
     period = b.dataset.period;
     renderStats();
   });
+  const openEdit = (e) => {
+    if (e.target.closest('[data-delete]')) return false;
+    const item = e.target.closest('[data-session]');
+    const s = item && state.sessions.find((x) => x.id === item.dataset.session);
+    if (s) editSessionSheet(s);
+    return !!s;
+  };
+  $('#log-list').addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-session]')) { e.preventDefault(); openEdit(e); }
+  });
   $('#log-list').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-delete]');
-    if (!b) return;
+    if (!b) { openEdit(e); return; }
     const s = state.sessions.find((x) => x.id === b.dataset.delete);
     if (!s) return;
     const c = courseById(s.courseId);
@@ -783,15 +1288,41 @@ function bind() {
   $('#semester-form').addEventListener('submit', (e) => {
     e.preventDefault();
     try {
-      M.setSemester(state, $('#sem-start').value, $('#sem-end').value);
+      const prev = { ...state.semester };
+      const start = $('#sem-start').value, end = $('#sem-end').value;
+      M.setSemester(state, start, end);
+      const changed = prev.start !== start || prev.end !== end;
+      const nm = M.cleanName($('#sem-name').value);
+      // Tarihler değiştiyse eski dönemin adı yeni döneme taşınmasın
+      if (nm && !(changed && nm === prev.name)) state.semester.name = nm;
+      const archived = changed ? M.archiveSemester(state, prev) : null;
       commit();
-      toast('Dönem kaydedildi.');
+      toast(archived ? `Dönem kaydedildi. “${archived.name}” geçmiş dönemlere eklendi.` : 'Dönem kaydedildi.');
     } catch (err) {
       if (!(err instanceof M.DataError)) throw err;
       toast(err.message);
     }
   });
   $('#export-btn').addEventListener('click', exportBackup);
+  $('#csv-btn').addEventListener('click', exportCSV);
+  $('#add-exam-btn').addEventListener('click', examSheet);
+  $('#add-sem-btn').addEventListener('click', pastSemesterSheet);
+  $('#streak-min').addEventListener('change', (e) => {
+    M.setStreakMin(state, Number(e.target.value));
+    commit();
+    toast('Seri süresi güncellendi.');
+  });
+  $('#stats-sem').addEventListener('change', (e) => { statsSem = e.target.value; renderStats(); });
+  $('#streak-chip').addEventListener('click', () => {
+    const b = $('#streak-chip').dataset;
+    const minMin = state.settings?.streakMin ?? M.DEFAULT_STREAK_MIN;
+    messageSheet('Seri', `Günde en az ${T.formatDuration(minMin * T.MINUTE)} çalıştığın ardışık günler. Her hafta 1 gün dinlenme hakkın var; o gün seriyi bozmaz.`, [
+      `Şimdiki seri: ${b.current} gün`,
+      `En uzun seri: ${b.best} gün`,
+      b.rest ? 'Bu haftaki dinlenme hakkını kullandın.' : 'Bu hafta dinlenme hakkın duruyor.',
+      'Süreyi Ayarlar → Seri bölümünden değiştirebilirsin.',
+    ]);
+  });
   $('#import-btn').addEventListener('click', () => $('#import-file').click());
   $('#import-file').addEventListener('change', async (e) => {
     const f = e.target.files && e.target.files[0];

@@ -32,6 +32,7 @@
       <header class="top">
         <h1>Ders Zamanı</h1>
         <p id="today-label" class="muted"></p>
+        <button type="button" class="streak-chip" id="streak-chip" hidden></button>
       </header>
 
       <div class="card timer-card" id="timer-card">
@@ -52,6 +53,11 @@
         <div id="today-bars" class="bars"></div>
       </div>
 
+      <div class="card" id="exam-card" hidden>
+        <h2>Yaklaşan sınavlar</h2>
+        <div id="exam-list" class="exam-list"></div>
+      </div>
+
       <h2 class="section-title">Dersler</h2>
       <div id="course-cards" class="course-cards"></div>
     </section>
@@ -67,8 +73,32 @@
         <button type="button" role="tab" data-period="semester">Dönem</button>
       </div>
       <div class="card">
+        <select id="stats-sem" class="select stats-sem" aria-label="Dönem" hidden></select>
         <p class="muted small" id="period-range"></p>
         <div id="period-bars" class="bars"></div>
+      </div>
+
+      <div class="card" id="reflect-card">
+        <h2>Oturum değerlendirmeleri</h2>
+        <p class="muted small" id="reflect-range"></p>
+        <div id="reflect-stats"></div>
+      </div>
+
+      <div class="card">
+        <h2>Haftalık trend</h2>
+        <p class="muted small">Son 12 hafta, ders bazında</p>
+        <div id="trend" class="trend"></div>
+      </div>
+
+      <div class="card">
+        <h2>Çalışma takvimi</h2>
+        <p class="muted small" id="heatmap-range"></p>
+        <div id="heatmap" class="heatmap-wrap"></div>
+      </div>
+
+      <div class="card" id="compare-card" hidden>
+        <h2>Dönem karşılaştırması</h2>
+        <div id="sem-compare" class="bars"></div>
       </div>
     </section>
 
@@ -89,14 +119,32 @@
       <div class="card" id="course-admin"></div>
       <button type="button" class="ghost-btn" id="add-course-btn">+ Ders ekle</button>
 
+      <h2 class="section-title">Sınavlar</h2>
+      <div class="card" id="exam-admin"></div>
+      <button type="button" class="ghost-btn" id="add-exam-btn">+ Sınav ekle</button>
+
       <h2 class="section-title">Dönem</h2>
       <form class="card" id="semester-form" novalidate>
+        <label class="form-field">Dönem adı<input type="text" id="sem-name" class="input" maxlength="40" autocomplete="off"></label>
         <div class="two-col">
           <label>Başlangıç<input type="date" id="sem-start" class="input" required></label>
           <label>Bitiş<input type="date" id="sem-end" class="input" required></label>
         </div>
         <button type="submit" class="primary-btn">Dönemi kaydet</button>
+        <p class="muted small">Tarihleri değiştirince eski dönem “Geçmiş dönemler”e eklenir; kayıtlar silinmez.</p>
       </form>
+
+      <h2 class="section-title">Geçmiş dönemler</h2>
+      <div class="card" id="sem-admin"></div>
+      <button type="button" class="ghost-btn" id="add-sem-btn">+ Geçmiş dönem ekle</button>
+
+      <h2 class="section-title">Seri</h2>
+      <div class="card">
+        <label class="form-field">Seri için günlük en az
+          <select id="streak-min" class="select"></select>
+        </label>
+        <p class="muted small">Bu süreye ulaştığın günler seriyi sürdürür. Her hafta 1 gün dinlenme hakkın var.</p>
+      </div>
 
       <h2 class="section-title">Senkronizasyon</h2>
       <div class="card" id="sync-box"></div>
@@ -105,8 +153,9 @@
       <div class="card">
         <button type="button" class="primary-btn" id="export-btn">Yedeği indir</button>
         <button type="button" class="ghost-btn" id="import-btn">Yedeği geri yükle</button>
+        <button type="button" class="ghost-btn" id="csv-btn">Kayıtları CSV olarak indir</button>
         <input type="file" id="import-file" accept="application/json,.json" hidden>
-        <p class="muted small">Yedek bir JSON dosyasıdır. Geri yükleme bu cihazdaki verilerin yerini alır.</p>
+        <p class="muted small">Yedek bir JSON dosyasıdır. Geri yükleme bu cihazdaki verilerin yerini alır. CSV, Excel ya da R ile analiz içindir (noktalı virgülle ayrılmış).</p>
       </div>
 
       <p class="muted small about">Veriler bu cihazda saklanır. Giriş yaparsanız yalnızca kendi Firebase hesabınızla eşitlenir. Reklam veya takip yok.<br>Sürüm <span id="app-version"></span></p>

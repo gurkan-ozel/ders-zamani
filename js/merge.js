@@ -19,8 +19,8 @@ function sortKeys(v) {
 // Durumun karşılaştırılabilir metni (exportedAt hariç).
 export function canon(state) {
   if (!state) return 'null';
-  const { courses, sessions, active, semester } = exportData(state, 0);
-  return JSON.stringify(sortKeys({ courses, sessions, active, semester }));
+  const { courses, sessions, active, semester, exams, semesters, settings } = exportData(state, 0);
+  return JSON.stringify(sortKeys({ courses, sessions, active, semester, exams, semesters, settings }));
 }
 
 const same = (a, b) => JSON.stringify(sortKeys(a ?? null)) === JSON.stringify(sortKeys(b ?? null));
@@ -54,11 +54,15 @@ export function merge3(base, local, remote, now = Date.now()) {
     if (!hasWork(local)) return remote;
     base = { courses: [], sessions: [], active: null, semester: null };
   }
+  const pick = (k) => (same(local[k], base[k]) ? remote[k] : local[k]);
   const raw = {
     courses: mergeList(base.courses, local.courses, remote.courses),
     sessions: mergeList(base.sessions, local.sessions, remote.sessions),
     active: same(local.active, base.active) ? remote.active : local.active,
-    semester: same(local.semester, base.semester) ? remote.semester : local.semester,
+    semester: pick('semester'),
+    exams: mergeList(base.exams || [], local.exams || [], remote.exams || []),
+    semesters: mergeList(base.semesters || [], local.semesters || [], remote.semesters || []),
+    settings: pick('settings'),
   };
   if (raw.courses.length === 0) return local;
   // normalize: silinen derse ait oturumları ve aktif kronometreyi temizler, sıralar
