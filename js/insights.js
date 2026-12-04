@@ -54,6 +54,44 @@ export function streak(sessions, now, minMin = DEFAULT_STREAK_MIN) {
   return { current: count, best, todayDone, restUsed: rest };
 }
 
+// Seri takvimi: streak() ile aynı kuralla her günün durumu.
+// Map(günBaşı -> 'done' | 'rest' | 'missed' | 'today'); 'today' = bugün henüz tutturulmadı.
+// (streak()'in davranışını değiştirmemek için ayrı bir fonksiyon; ikisi aynı yürüyüşü yapar.)
+export function streakDays(sessions, now, minMin = DEFAULT_STREAK_MIN) {
+  const today = T.startOfDay(now);
+  const out = new Map();
+  let first = Infinity;
+  for (const s of sessions) if (s.segments.length) first = Math.min(first, s.segments[0].start);
+  if (first === Infinity) { out.set(today, 'today'); return out; }
+  const from = Math.min(T.startOfDay(first), today);
+  const totals = dailyTotals(sessions, from, T.addDays(today, 1));
+  const need = minMin * T.MINUTE;
+  let count = 0, week = null, rest = false;
+  for (let day = from; day <= today; day = T.addDays(day, 1)) {
+    const w = T.startOfWeek(day);
+    if (w !== week) { week = w; rest = false; }
+    const met = (totals.get(day) || 0) >= need;
+    if (met) { count++; out.set(day, 'done'); }
+    else if (day === today) out.set(day, 'today');
+    else if (count > 0 && !rest) { rest = true; out.set(day, 'rest'); }
+    else { count = 0; out.set(day, 'missed'); }
+  }
+  return out;
+}
+
+// Bu haftanın (pazartesi–pazar) 7 günü: { day, iso, status }; gelecek günler 'future'.
+export function streakWeek(sessions, now, minMin = DEFAULT_STREAK_MIN) {
+  const days = streakDays(sessions, now, minMin);
+  const start = T.startOfWeek(now);
+  const today = T.startOfDay(now);
+  const out = [];
+  for (let i = 0; i < 7; i++) {
+    const day = T.addDays(start, i);
+    out.push({ day, iso: T.toISODate(day), status: day > today ? 'future' : (days.get(day) || 'missed') });
+  }
+  return out;
+}
+
 // Son n hafta (bu hafta dahil), her biri için ders bazında toplamlar.
 export function weeklyTrend(sessions, now, n = 12) {
   const thisWeek = T.startOfWeek(now);

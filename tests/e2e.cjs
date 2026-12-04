@@ -30,6 +30,15 @@ async function ff(page, ms) {
   await page.evaluate((m) => window.__ff(m), ms);
   await page.waitForTimeout(1100);
 }
+// 1.3: kutlama ekranı (seri/hedef) ve oturum sonrası değerlendirme penceresi akışı kapatır
+async function dismissCelebrations(page) {
+  for (let i = 0; i < 4; i++) {
+    const b = page.locator('[data-celebrate-close]');
+    try { await b.first().waitFor({ state: 'visible', timeout: 800 }); } catch { return; }
+    await b.first().click();
+    await page.waitForTimeout(350);
+  }
+}
 const secs = (s) => s.split(':').reduce((a, b) => a * 60 + +b, 0);
 const MIN = 60000;
 
@@ -59,6 +68,10 @@ const MIN = 60000;
     await page.screenshot({ path: `${OUT}/02-calisma-ekle.png` });
     await page.click('.sheet button[type="submit"]');
     assert.equal(await page.locator('.sheet').count(), 0);
+    await page.waitForSelector('[data-celebrate="streak"]');
+    await page.screenshot({ path: `${OUT}/02b-seri-kutlamasi.png` });
+    await dismissCelebrations(page);
+    ok('Bugünün seri hedefi tutunca seri kutlaması bir kez açıldı');
     assert.equal(await text(page, '#today-total'), '2 sa');
     await tab(page, 'stats');
     for (const k of ['today', 'week', 'month', 'semester']) assert.equal(await tile(page, k), '2 sa', k);
@@ -91,6 +104,10 @@ const MIN = 60000;
     await page.screenshot({ path: `${OUT}/04-kronometre-calisiyor.png` });
     await page.click('[data-act="finish"]');
     assert.equal(await text(page, '#clock'), '00:00:00');
+    await dismissCelebrations(page);
+    await page.waitForSelector('[data-reward]');
+    await page.click('[data-reflect-skip]');
+    assert.equal(await page.locator('[data-celebrate]').count(), 0, 'aynı gün ikinci seri kutlaması olmamalı');
     await tab(page, 'log');
     const durs = await page.locator('.log-item .log-dur').allInnerTexts();
     assert.ok(durs.includes('15 dk'), durs.join());
@@ -181,6 +198,7 @@ const MIN = 60000;
     await page.selectOption('#m-hours', '2');
     await page.selectOption('#m-mins', '15');
     await page.click('.sheet button[type="submit"]');
+    await dismissCelebrations(page);
     await tab(page, 'settings');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-btn')]);
     assert.equal(dl.suggestedFilename(), 'ders-zamani-yedek-2026-11-10.json');
@@ -251,8 +269,8 @@ const MIN = 60000;
     assert.equal(await text(page, '.top h1'), 'Ders Zamanı');
     assert.ok(await page.locator('.course-card').count() >= 2);
     const caches = await page.evaluate(() => caches.keys());
-    assert.deepEqual(caches, ['ders-zamani-1.1.2']);
-    ok('Çevrimdışı açılış (service worker, önbellek ders-zamani-1.1.2)');
+    assert.deepEqual(caches, ['ders-zamani-1.3.0']);
+    ok('Çevrimdışı açılış (service worker, önbellek ders-zamani-1.3.0)');
     await ctx.close();
   }
 
