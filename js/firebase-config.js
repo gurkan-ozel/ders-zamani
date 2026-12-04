@@ -3,5 +3,5 @@
 // İkisi de boşsa bulut senkronu kapalıdır ve uygulama yalnızca bu cihazda çalışır.
 export const FIREBASE = {
   apiKey: '',
-  projectId: '',
+  projectId: 'ders-zamani-dc6b7',
 };
