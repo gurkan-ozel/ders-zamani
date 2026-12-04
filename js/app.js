@@ -5,7 +5,7 @@ import * as M from './model.js';
 import * as T from './time.js';
 import { createSync } from './sync.js';
 
-export const APP_VERSION = '1.1.0'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.1.1'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 
 let state;
