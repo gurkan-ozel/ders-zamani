@@ -12,6 +12,7 @@ Analitik veya takip kodu yoktur.
 | `index.html`, `styles.css` | Arayüz iskeleti ve görünüm |
 | `js/time.js` | Zaman hesapları: gün/hafta (pazartesi)/ay/dönem aralıkları, gece yarısı bölme, biçimlendirme |
 | `js/model.js` | Veri modeli, doğrulama, eski yedek uyumluluğu, localStorage |
+| `js/insights.js` | Seri, haftalık trend, ısı haritası, sınav geri sayımı, dönem karşılaştırması, değerlendirme ortalamaları, CSV |
 | `js/merge.js` | Senkron için üç yönlü birleştirme (iki cihazda eklenenler birleşir, silinen silinmiş kalır) |
 | `js/sync.js`, `js/firebase-config.js` | Firebase Auth + Firestore senkronu (REST, SDK yok) ve bağlantı bilgileri |
 | `js/app.js` | Arayüz (yalnızca `textContent` ile yazar, `innerHTML` yok) |
