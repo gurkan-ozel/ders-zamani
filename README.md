@@ -1,7 +1,8 @@
 # Ders Zamanı
 
 Ders bazında çalışma süresi tutan, iPhone'da Safari'den kurulabilen kişisel bir PWA.
-Ücretsiz ve reklamsız. Üyelik gerekmez. Veriler yalnızca cihazın `localStorage`'ında durur ve hiçbir sunucuya gönderilmez.
+Ücretsiz ve reklamsız. Veriler cihazın `localStorage`'ında durur. İsteğe bağlı olarak (Ayarlar → Senkronizasyon) e-posta/şifreyle giriş yapılırsa
+kendi Firebase projenizle Mac, iPad ve iPhone arasında eşitlenir. Giriş yapılmazsa hiçbir sunucuya veri gönderilmez.
 Analitik veya takip kodu yoktur.
 
 ## Dosyalar
@@ -11,6 +12,8 @@ Analitik veya takip kodu yoktur.
 | `index.html`, `styles.css` | Arayüz iskeleti ve görünüm |
 | `js/time.js` | Zaman hesapları: gün/hafta (pazartesi)/ay/dönem aralıkları, gece yarısı bölme, biçimlendirme |
 | `js/model.js` | Veri modeli, doğrulama, eski yedek uyumluluğu, localStorage |
+| `js/merge.js` | Senkron için üç yönlü birleştirme (iki cihazda eklenenler birleşir, silinen silinmiş kalır) |
+| `js/sync.js`, `js/firebase-config.js` | Firebase Auth + Firestore senkronu (REST, SDK yok) ve bağlantı bilgileri |
 | `js/app.js` | Arayüz (yalnızca `textContent` ile yazar, `innerHTML` yok) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA: çevrimdışı açılış, ana ekran ikonu |
 | `tests/` | Birim ve tarayıcı testleri (uygulamanın çalışması için gerekmez) |
@@ -39,6 +42,40 @@ Sunucu yalnızca dosyaları dağıtır; verileriniz yine yalnızca telefonunuzda
 3. Uygulamayı ana ekrandaki "Ders Zamanı" ikonundan açın. Bir kez açıldıktan sonra çevrimdışı da çalışır.
 
 > Not: Safari'deki sekme ile ana ekran uygulamasının depoları **ayrıdır**. Verilerinizi ana ekran uygulamasına yükleyin.
+
+## Bulut senkronu (Firebase)
+
+Tek seferlik kurulum (ücretsiz Spark planı yeterli):
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → **Create a project** (Google Analytics kapalı olabilir).
+2. **Build → Authentication → Get started → Email/Password → Enable → Save**.
+3. **Build → Firestore Database → Create database** → konum `eur3` (Europe) → **production mode**.
+   Sonra **Rules** sekmesine aşağıdaki kuralları yapıştırıp **Publish**:
+
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /users/{uid} {
+         allow read, write: if request.auth != null && request.auth.uid == uid;
+       }
+     }
+   }
+   ```
+4. **Project settings (⚙︎) → General → Your apps → Web (`</>`)** → bir ad verip kaydedin.
+   Çıkan `firebaseConfig` içindeki `apiKey` ve `projectId` değerlerini `js/firebase-config.js` dosyasına yazın.
+   (Bu değerler gizli değildir; erişimi kurallar korur.)
+5. Yeni sürümü yayımlayın. Uygulamada **Ayarlar → Senkronizasyon → Hesap oluştur** (ilk cihazda, verilerin olduğu iPhone'da),
+   diğer cihazlarda aynı bilgilerle **Giriş yap**.
+
+Nasıl çalışır:
+
+- Uygulama yine önce `localStorage`'a yazar; çevrimdışı da çalışır. Bağlantı olunca, uygulama öne gelince ve açıkken dakikada bir eşitler.
+- Tüm veri Firestore'da `users/{uid}` belgesinde tek JSON metni olarak durur. Yazmalar belgenin `updateTime`'ına koşullu yapılır;
+  arada başka cihaz yazdıysa yeniden okunup birleştirilir.
+- Birleştirme son ortak duruma göre yapılır (`dersZamani.senkronTaban`): iki cihazda eklenen oturumlar birleşir, bir cihazda silinen silinir.
+- İlk girişte cihazda kayıt yoksa buluttaki veri olduğu gibi alınır; varsa ikisi birleştirilir. Hiçbir kayıt silinmez.
+- Çıkış yapınca veriler cihazda kalır. Yedek geri yükleme, giriş yapılıysa tüm cihazlardaki veriyi değiştirir.
 
 ## Yedek
 
@@ -83,7 +120,7 @@ Yenile'ye basınca eski önbellek silinir.
 
 ```sh
 # birim testleri (Node 20+)
-TZ=Europe/Istanbul BACKUP=/yol/ders-zamani-yedek.json node --test tests/
+TZ=Europe/Istanbul BACKUP=/yol/ders-zamani-yedek.json node --test tests/*.test.js
 # tarayıcı testi (Playwright + Chrome; önce yerel sunucuyu başlatın)
 BACKUP=/yol/ders-zamani-yedek.json OUT=/tmp/ekranlar node tests/e2e.cjs
 ```
