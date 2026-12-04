@@ -5,9 +5,15 @@ import * as M from './model.js';
 import * as T from './time.js';
 import * as I from './insights.js';
 import { createSync } from './sync.js';
+import * as C from './celebrate.js';
+import * as Sound from './sound.js';
+import * as FX from './fx.js';
 
-export const APP_VERSION = '1.2.0'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.3.0'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
+// Yeni dersler için canlı, birbiriyle uyumlu renkler (beyaz zeminde ≥3:1). Eski renkler aynen korunur.
+const UI_PALETTE = ['#0d9c8b', '#6a58e6', '#e0445a', '#3576dd', '#1d9a52',
+  '#d9480f', '#c2255c', '#b07d00', '#7048e8', '#5c677d'];
 
 let state;
 let view = 'home';
@@ -15,6 +21,7 @@ let period = 'week';
 let statsSem = 'current'; // İstatistik'te seçili dönem: 'current' ya da geçmiş dönemin id'si
 let lastDay = T.startOfDay(Date.now());
 let sync;
+let animateNumbers = false; // İstatistik sekmesi açılınca kutucuklar bir kez sayarak dolar
 
 const $ = (sel) => document.querySelector(sel);
 const now = () => Date.now();
@@ -48,37 +55,78 @@ function dot(color) {
   return el('span', { class: 'dot', style: { background: safeColor(color) } });
 }
 
-let toastTimer;
+let toastTimer, toastOutTimer;
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg;
+  t.classList.remove('out');
+  // animasyonu yeniden başlat
+  if (!t.hidden) { t.hidden = true; void t.offsetWidth; }
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
+  clearTimeout(toastOutTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.add('out');
+    toastOutTimer = setTimeout(() => { t.hidden = true; t.classList.remove('out'); }, FX.reducedMotion() ? 0 : 220);
+  }, 2800);
+}
+
+// ---------- Kutlama kayıtları (eşitlenmez; yalnızca bu cihaz) ----------
+
+let fired = new Set();
+
+function loadFired() {
+  let text = null;
+  try { text = localStorage.getItem(C.FIRED_KEY); } catch { /* yok */ }
+  const keys = C.parseFired(text);
+  fired = new Set(keys || []);
+  return keys === null;
+}
+
+function saveFired() {
+  try { localStorage.setItem(C.FIRED_KEY, C.serializeFired(C.prune([...fired], now()))); } catch { /* yer yok */ }
+}
+
+// Şu an kazanılmış her şeyi "kutlandı" say (ilk açılış, senkron, içe aktarma: geçmiş veri için kutlama yok).
+function markSilently() {
+  const list = C.pending(C.earned(state, now()), fired);
+  if (!list.length) return;
+  for (const x of list) fired.add(x.key);
+  saveFired();
 }
 
 // ---------- Kalıcılık ----------
 
-function commit() {
+// celebrate: true yalnızca kullanıcının oturum eklediği/düzenlediği/bitirdiği işlemlerde.
+// Dönüş: yeni (henüz kutlanmamış) başarıların listesi.
+function commit({ celebrate = false } = {}) {
   try {
     M.save(localStorage, state);
   } catch {
     toast('Kaydedilemedi: cihaz depolama alanı dolu olabilir.');
   }
+  const fresh = C.pending(C.earned(state, now()), fired);
+  if (fresh.length) {
+    for (const x of fresh) fired.add(x.key);
+    saveFired();
+  }
   renderAll();
   sync.schedule();
+  return celebrate ? fresh : [];
 }
 
 // Buluttan gelen birleşik durumu uygular (bulut senkronu çağırır).
 function applySynced(next) {
   state = next;
   try { M.save(localStorage, state); } catch { /* yer yok */ }
+  markSilently();
   renderAll();
 }
 
 function reloadFromStorage() {
   const r = M.load(localStorage, now());
   state = r.state;
+  markSilently();
   return r;
 }
 
@@ -141,6 +189,60 @@ function renderTimerSelect() {
   sel.replaceChildren(...state.courses.map((c) => el('option', { value: c.id, text: c.name })));
   sel.value = current;
   sel.disabled = !!state.active;
+  renderCoursePicker(current);
+}
+
+// Kronometre kartındaki renkli ders çipleri (gizli #timer-course ile eşlenik).
+function renderCoursePicker(current) {
+  const box = $('#course-picker');
+  const locked = !!state.active;
+  box.replaceChildren(...state.courses.map((c) => el('button', {
+    type: 'button', class: 'cchip', role: 'radio', 'data-pick': c.id,
+    'aria-checked': c.id === current ? 'true' : 'false',
+    disabled: locked && c.id !== current,
+    vars: { '--c': safeColor(c.color) },
+  }, dot(c.color), el('span', { text: c.name }))));
+  box.classList.toggle('fits', state.courses.length <= 3);
+  const on = box.querySelector('[aria-checked="true"]');
+  if (on && box.scrollWidth > box.clientWidth) {
+    box.scrollLeft = Math.max(0, on.offsetLeft - 16);
+  }
+}
+
+function pickCourse(id) {
+  if (state.active) {
+    if (state.active.courseId !== id) toast('Ders değiştirmek için önce kronometreyi bitirin.');
+    return;
+  }
+  if (id === getSelectedCourse()) return;
+  Sound.play('tap');
+  setSelectedCourse(id);
+  renderHome();
+}
+
+const ICONS = {
+  play: 'M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z',
+  pause: 'M7 5h3.2v14H7zM13.8 5H17v14h-3.2z',
+  check: 'M9.5 16.2 5.3 12l-1.8 1.8 6 6 11-11-1.8-1.8z',
+};
+
+function iconBtn(cls, act, text, icon) {
+  return el('button', { type: 'button', class: `${cls} btn-ico`, 'data-act': act },
+    icon ? FX.svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' }, FX.svg('path', { d: ICONS[icon] })) : null,
+    text);
+}
+
+// Saat: iki nokta üst üste sıkılaştırılır; metin içeriği yine "00:00:00".
+function setClock(text) {
+  const c = $('#clock');
+  if (c.dataset.v === text) return;
+  c.dataset.v = text;
+  const parts = text.split(':');
+  c.replaceChildren(...parts.flatMap((p, i) => (i ? [el('span', { class: 'colon', text: ':' }), p] : [p])));
+}
+
+function streakMinutes() {
+  return state.settings?.streakMin ?? M.DEFAULT_STREAK_MIN;
 }
 
 function renderTimer() {
@@ -149,11 +251,13 @@ function renderTimer() {
   const card = $('#timer-card');
   const running = !!(a && a.runningSince != null);
   card.classList.toggle('running', running);
-  $('#clock').textContent = T.formatClock(T.activeElapsed(a, t));
+  card.classList.toggle('paused', !!a && !running);
+  setClock(T.formatClock(T.activeElapsed(a, t)));
   const status = $('#timer-status');
   if (!a) status.textContent = 'Hazır';
   else if (running) status.textContent = `Çalışılıyor · ${courseById(a.courseId)?.name ?? ''}`;
   else status.textContent = `Duraklatıldı · ${courseById(a.courseId)?.name ?? ''}`;
+  renderRing(t);
 
   const box = $('#timer-actions');
   const mode = !a ? 'idle' : running ? 'running' : 'paused';
@@ -161,17 +265,61 @@ function renderTimer() {
   box.dataset.mode = mode;
   box.replaceChildren();
   if (mode === 'idle') {
-    box.append(el('button', { type: 'button', class: 'primary-btn', 'data-act': 'start', text: 'Başlat' }));
+    box.append(iconBtn('primary-btn', 'start', 'Başlat', 'play'));
   } else if (mode === 'running') {
     box.append(
-      el('button', { type: 'button', class: 'secondary-btn', 'data-act': 'pause', text: 'Duraklat' }),
-      el('button', { type: 'button', class: 'primary-btn', 'data-act': 'finish', text: 'Bitir ve Kaydet' }));
+      iconBtn('secondary-btn', 'pause', 'Duraklat', 'pause'),
+      iconBtn('primary-btn', 'finish', 'Bitir ve Kaydet', 'check'));
   } else {
     box.append(
-      el('button', { type: 'button', class: 'primary-btn', 'data-act': 'resume', text: 'Devam Et' }),
-      el('button', { type: 'button', class: 'secondary-btn', 'data-act': 'finish', text: 'Bitir ve Kaydet' }),
+      iconBtn('primary-btn', 'resume', 'Devam Et', 'play'),
+      iconBtn('secondary-btn', 'finish', 'Bitir ve Kaydet', 'check'),
       el('button', { type: 'button', class: 'link-btn', 'data-act': 'discard', text: 'Kaydetmeden sıfırla' }));
   }
+}
+
+// Günlük hedef halkası: bugünün toplamı / seri süresi. Hedef aşılınca mor "bonus" tur.
+const RING_C = 2 * Math.PI * 104;
+let ringWasComplete = null;
+let ringLap = null;
+function renderRing(t) {
+  const all = sessionsWithActive(t);
+  const today = [...T.totalsByCourse(all, T.rangeFor('today', t)).values()].reduce((x, y) => x + y, 0);
+  const goalMin = streakMinutes();
+  const goal = goalMin * T.MINUTE;
+  const k = goal > 0 ? today / goal : 0;
+  // Hedef aşılınca halka "tur" atar: her tur farklı renkte (Apple Watch halkaları gibi)
+  const lap = Math.floor(k);
+  const frac = k - lap;
+  const wrap = $('#ring-wrap');
+  const complete = k >= 1;
+  const LAPS = ['var(--good)', 'var(--pencil)', 'var(--flame)', 'var(--confetti-2)'];
+  if (ringLap != null && lap !== ringLap) { wrap.classList.add('nofx'); requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('nofx'))); }
+  ringLap = lap;
+  $('#ring-fill').style.strokeDashoffset = String(complete ? 0 : RING_C * (1 - k));
+  $('#ring-bonus').style.strokeDashoffset = String(complete ? RING_C * (1 - frac) : RING_C);
+  wrap.style.setProperty('--base', LAPS[Math.max(0, lap - 1) % LAPS.length]);
+  wrap.style.setProperty('--lap', LAPS[lap % LAPS.length]);
+  $('#ring-knob').style.transform = `rotate(${(complete ? frac : k) * 360}deg)`;
+  wrap.classList.toggle('empty', today < T.MINUTE);
+  wrap.classList.toggle('complete', complete);
+  const bonus = k - 1;
+  const mins = Math.floor(today / T.MINUTE);
+  $('#ring-label').textContent = `Bugün ${mins} / ${goalMin} dk`;
+  $('#ring-sub').textContent = complete
+    ? (bonus > 0 ? `Hedef tamam · +${mins - goalMin} dk bonus` : 'Günlük hedef tamam ✓')
+    : `Seriye ${goalMin - mins} dk kaldı`;
+  // Kronometre çalışırken hedef geçildiyse küçük bir kutlama (tam ekran değil; bitirince gelir)
+  if (ringWasComplete === false && complete && state.active
+    && !I.streak(state.sessions, t, goalMin).todayDone) {
+    wrap.classList.remove('pop'); void wrap.offsetWidth; wrap.classList.add('pop');
+    Sound.play('ding');
+    Sound.buzz(30);
+    const chip = $('#streak-chip');
+    chip.classList.remove('ignite'); void chip.offsetWidth; chip.classList.add('ignite');
+    toast('Günlük hedef tamam! Bitirince serin işlenecek 🔥');
+  }
+  ringWasComplete = complete;
 }
 
 function renderHomeNumbers() {
@@ -211,21 +359,22 @@ function goalProgress(ms, goalMin) {
   const done = ms >= goal;
   return el('span', { class: 'cc-goal' + (done ? ' done' : ''), 'data-goal': '' },
     el('span', { class: 'cc-goal-track' }, el('span', { class: 'cc-goal-fill', style: { width: `${pct}%` } })),
-    el('span', { class: 'cc-goal-text', text: done ? `Hedef tamam · ${T.formatDuration(goal)}` : `Hedef %${pct} · ${T.formatDuration(goal)}` }));
+    el('span', { class: 'cc-goal-text', text: done ? `🎯 Hedef tamam · ${T.formatDuration(goal)}` : `Hedef %${pct} · ${T.formatDuration(goal)}` }));
 }
 
+// Seri düğmesi: alev (sönük/yanan) + sayı. Yapı bir kez kurulur, her saniye yalnızca güncellenir.
 function renderStreak(t, all) {
   const chip = $('#streak-chip');
-  const minMin = state.settings?.streakMin ?? M.DEFAULT_STREAK_MIN;
+  const minMin = streakMinutes();
   const st = I.streak(all, t, minMin);
   chip.hidden = false;
-  const todayMs = T.totalsByCourse(all, T.rangeFor('today', t));
-  let today = 0;
-  for (const v of todayMs.values()) today += v;
+  if (!chip.firstChild) chip.append(FX.flame({ size: 26 }), el('span', { class: 'sc-num' }));
+  const fl = chip.querySelector('.flame');
+  fl.classList.toggle('lit', st.todayDone);
   chip.classList.toggle('done', st.todayDone);
-  chip.replaceChildren(
-    el('span', { text: st.current > 0 ? `🔥 ${st.current} günlük seri` : '🔥 Seri başlat' }),
-    el('span', { class: 'muted', text: st.todayDone ? ' · bugün ✓' : ` · bugün ${Math.floor(today / T.MINUTE)}/${minMin} dk` }));
+  chip.querySelector('.sc-num').textContent = String(st.current);
+  const todayMin = Math.floor([...T.totalsByCourse(all, T.rangeFor('today', t)).values()].reduce((a, b) => a + b, 0) / T.MINUTE);
+  chip.setAttribute('aria-label', `Seri: ${st.current} gün. ${st.todayDone ? 'Bugün tamam.' : `Bugün ${todayMin}/${minMin} dk.`} Ayrıntılar`);
   chip.dataset.best = st.best;
   chip.dataset.current = st.current;
   chip.dataset.rest = st.restUsed ? '1' : '';
@@ -285,17 +434,26 @@ function renderStats() {
   const all = sessionsWithActive(t);
   const sem = selectedSemester();
   const tiles = $('#stat-tiles');
+  const countIn = animateNumbers;
+  animateNumbers = false;
   tiles.replaceChildren(...PERIODS.map(([k, label]) => {
     const r = T.rangeFor(k, t, k === 'semester' ? sem : state.semester);
     const total = [...T.totalsByCourse(all, r).values()].reduce((a, b) => a + b, 0);
+    const val = el('div', { class: 't-val', text: T.formatDuration(total) });
+    if (countIn && total >= T.MINUTE) {
+      FX.countUp(val, total, { dur: 900, format: (v) => T.formatDuration(v) });
+    }
     return el('div', { class: 'tile', 'data-tile': k },
       el('div', { class: 't-label', text: label }),
-      el('div', { class: 't-val', text: T.formatDuration(total) }),
+      val,
       el('div', { class: 't-range', text: rangeLabel(k, r) }));
   }));
-  for (const b of document.querySelectorAll('#period-tabs button')) {
-    b.setAttribute('aria-selected', b.dataset.period === period ? 'true' : 'false');
-  }
+  const tabs = [...document.querySelectorAll('#period-tabs button')];
+  tabs.forEach((b, i) => {
+    const on = b.dataset.period === period;
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    if (on) $('#seg-thumb').style.transform = `translateX(${i * 100}%)`;
+  });
   const semSel = $('#stats-sem');
   const past = state.semesters || [];
   semSel.hidden = period !== 'semester' || past.length === 0;
@@ -350,7 +508,7 @@ function renderTrend(t, all) {
       }));
     const label = i === weeks.length - 1 ? 'Bu' : i % 3 === (weeks.length - 1) % 3 ? T.formatDayMonth(w.start).replace(/ (\S{3})\S*/, ' $1') : '';
     return el('button', {
-      type: 'button', class: 'trend-col' + (i === weeks.length - 1 ? ' current' : ''),
+      type: 'button', class: 'trend-col' + (i === weeks.length - 1 ? ' current' : ''), vars: { '--i': i },
       'aria-label': `${T.formatDayMonth(w.start)} haftası: ${T.formatDuration(w.total)}`,
       onclick: () => toast(`${T.formatRangeShort({ start: w.start, end: T.addDays(w.start, 7) })}: ${T.formatDuration(w.total)}`),
     },
@@ -384,6 +542,7 @@ function renderHeatmap(t, all, sem) {
   const totals = I.dailyTotals(all, first, T.addDays(lastWeek, 7));
   $('#heatmap-range').textContent = `${sem === state.semester ? currentSemesterName() : sem.name} · ${T.formatRangeShort(r)}`;
   const cols = [];
+  const nWeeks = Math.round((lastWeek - first) / (7 * 24 * T.HOUR)) + 1;
   for (let w = first; w <= lastWeek; w = T.addDays(w, 7)) {
     const cells = [];
     for (let d = 0; d < 7; d++) {
@@ -397,7 +556,7 @@ function renderHeatmap(t, all, sem) {
         onclick: inRange ? () => toast(`${T.formatDateLong(day)}: ${T.formatDuration(v)}`) : null,
       }));
     }
-    cols.push(el('div', { class: 'heat-col' }, cells));
+    cols.push(el('div', { class: 'heat-col', vars: { '--i': Math.max(0, cols.length - nWeeks + 14) } }, cells));
   }
   const legend = el('div', { class: 'heat-legend muted small' }, 'Az',
     [0, 1, 2, 3, 4, 5].map((l) => el('span', { class: `heat-cell l${l}` })), 'Çok');
@@ -662,14 +821,21 @@ function renderSync() {
 
 function openSheet(build, onClose) {
   const root = $('#sheet-root');
-  const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, el('div', { class: 'grab' }));
+  const sheet = el('div', { class: 'sheet sheet-panel', role: 'dialog', 'aria-modal': 'true' }, el('div', { class: 'grab' }));
   const backdrop = el('div', { class: 'sheet-backdrop' }, sheet);
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
-    backdrop.remove();
     document.removeEventListener('keydown', onKey);
+    if (FX.reducedMotion()) backdrop.remove();
+    else {
+      // .sheet sınıfı hemen kalkar (pencere kapanmış sayılır), panel kayarak çıkar
+      sheet.classList.remove('sheet');
+      sheet.classList.add('leaving');
+      backdrop.classList.add('out');
+      setTimeout(() => backdrop.remove(), 230);
+    }
     if (onClose) onClose();
   };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
@@ -759,9 +925,20 @@ function reflectionSheet(session) {
   openSheet((sheet, close) => {
     const c = courseById(session.courseId);
     const f = reflectionFields(session);
+    const ms = T.segmentsTotal(session.segments);
+    const mins = Math.max(1, Math.round(ms / T.MINUTE));
+    const t = now();
+    const todayMs = [...T.totalsByCourse(state.sessions, T.rangeFor('today', t)).values()].reduce((a, b) => a + b, 0);
+    const st = I.streak(state.sessions, t, streakMinutes());
+    const num = el('div', { class: 'reward-num', text: `+${mins} dk` });
     sheet.append(
+      el('div', { class: 'reward', 'data-reward': '' },
+        el('div', { class: 'reward-badge', 'aria-hidden': 'true', text: '⭐' }),
+        el('div', {},
+          num,
+          el('div', { class: 'reward-sub', text: `${c?.name ?? 'Ders'} · bugün toplam ${T.formatDuration(todayMs)}${st.todayDone ? ' · seri güvende 🔥' : ''}` }))),
       el('h3', { text: 'Oturum nasıldı?' }),
-      el('p', { class: 'muted small', text: `${c?.name ?? 'Ders'} · ${T.formatDuration(T.segmentsTotal(session.segments))} kaydedildi. Değerlendirme isteğe bağlı; boş bırakabilirsin.` }),
+      el('p', { class: 'muted small', text: `${c?.name ?? 'Ders'} · ${T.formatDuration(ms)} kaydedildi. Değerlendirme isteğe bağlı; boş bırakabilirsin.` }),
       f.node,
       el('div', { class: 'actions' },
         el('button', {
@@ -776,6 +953,10 @@ function reflectionSheet(session) {
           },
         }),
         el('button', { type: 'button', class: 'ghost-btn', text: 'Geç', 'data-reflect-skip': '', onclick: close })));
+    if (mins > 1) {
+      let n = 0;
+      FX.countUp(num, mins, { dur: Math.min(1100, 300 + mins * 12), format: (v) => `+${Math.round(v)} dk`, onStep: () => { if (n++ % 3 === 0) Sound.play('count'); } });
+    }
   });
 }
 
@@ -830,9 +1011,10 @@ function editSessionSheet(s) {
           timing: timingChanged ? { date: date.value, startTime: start.value, hours: Number(hours.value), minutes: Number(mins.value) } : undefined,
           reflection: f.value(),
         }, now());
-        commit();
+        const fresh = commit({ celebrate: true });
         close();
         toast('Kayıt güncellendi.');
+        if (fresh.length) setTimeout(() => celebrateAll(fresh), FX.reducedMotion() ? 0 : 280);
       } catch (err) {
         if (!(err instanceof M.DataError)) throw err;
         error.textContent = err.message;
@@ -886,9 +1068,11 @@ function manualSheet() {
           hours: Number(hours.value), minutes: Number(mins.value), reflection: f.value(),
         }, now());
         setSelectedCourse(course.value);
-        commit();
+        const fresh = commit({ celebrate: true });
         close();
         toast(`${courseById(s.courseId).name} · ${T.formatDuration(T.segmentsTotal(s.segments))} eklendi.`);
+        if (fresh.length) setTimeout(() => celebrateAll(fresh), FX.reducedMotion() ? 0 : 280);
+        else { Sound.play('finish'); Sound.buzz(20); }
       } catch (err) {
         if (!(err instanceof M.DataError)) throw err;
         error.textContent = err.message;
@@ -1016,7 +1200,7 @@ function paletteChooser(initial, onPick) {
   const paint = () => {
     for (const b of grid.children) b.setAttribute('aria-pressed', b.dataset.color === current ? 'true' : 'false');
   };
-  for (const col of M.PALETTE) {
+  for (const col of UI_PALETTE) {
     grid.append(el('button', {
       type: 'button', 'data-color': col, 'aria-label': 'Renk', style: { background: col },
       onclick: () => { current = col; custom.value = col; paint(); onPick(col); },
@@ -1030,7 +1214,7 @@ function paletteChooser(initial, onPick) {
 
 function addCourseSheet() {
   openSheet((sheet, close) => {
-    let color = M.PALETTE[state.courses.length % M.PALETTE.length];
+    let color = UI_PALETTE[state.courses.length % UI_PALETTE.length];
     const name = el('input', { class: 'input', type: 'text', maxlength: M.MAX_NAME, placeholder: 'Örn. MATH 103', autocomplete: 'off', id: 'new-course-name' });
     const error = el('p', { class: 'error', hidden: true });
     const form = el('form', { novalidate: true },
@@ -1178,12 +1362,27 @@ async function importBackupFile(file) {
 
 // ---------- Sekmeler ve olaylar ----------
 
+let enterTimer;
 function showView(name) {
+  const changed = view !== name;
   view = name;
-  for (const sec of document.querySelectorAll('.view')) sec.hidden = sec.dataset.view !== name;
-  for (const b of document.querySelectorAll('#tabbar button')) {
-    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
-    else b.removeAttribute('aria-current');
+  for (const sec of document.querySelectorAll('.view')) {
+    sec.hidden = sec.dataset.view !== name;
+    sec.classList.remove('enter');
+  }
+  [...document.querySelectorAll('#tabbar button')].forEach((b, i) => {
+    if (b.dataset.tab === name) {
+      b.setAttribute('aria-current', 'page');
+      $('#tab-pill').style.transform = `translateX(${i * 100}%)`;
+    } else b.removeAttribute('aria-current');
+  });
+  const sec = document.querySelector(`.view[data-view="${name}"]`);
+  if (!FX.reducedMotion()) {
+    void sec.offsetWidth;
+    sec.classList.add('enter');
+    clearTimeout(enterTimer);
+    enterTimer = setTimeout(() => sec.classList.remove('enter'), 1300);
+    if (name === 'stats' && changed) animateNumbers = true;
   }
   renderAll();
   window.scrollTo(0, 0);
@@ -1196,24 +1395,123 @@ function renderAll() {
   else if (view === 'settings') renderSettings();
 }
 
+// Sırayla kutlama ekranları (seri önce, sonra hedefler); hepsi kapanınca çözülür.
+async function celebrateAll(list) {
+  for (const x of list) {
+    if (x.type === 'streak') await celebrateStreak(x);
+    else if (x.type === 'goal') await celebrateGoal(x);
+  }
+}
+
+function celebrateStreak(x) {
+  const copy = C.streakCopy(x, Math.random());
+  const big = !!(x.milestone || x.newBest);
+  const t = now();
+  const week = I.streakWeek(state.sessions, t, streakMinutes());
+  return FX.celebrate({
+    kind: 'streak', big,
+    hero: FX.flame({ size: 128, lit: true }),
+    count: { from: Math.max(0, x.count - 1), to: x.count },
+    title: `🔥 ${copy.title}`,
+    line: copy.line,
+    badge: copy.badge,
+    extra: weekStrip(week, t),
+    colors: ['#ff9600', '#ffc800', '#ff6a00', '#ff6589', '#0d9c8b', '#6a58e6'],
+    sound: 'fanfare',
+  });
+}
+
+function celebrateGoal(x) {
+  const c = courseById(x.courseId);
+  const col = safeColor(c?.color);
+  const star = FX.svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+    FX.svg('path', { d: 'M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.5 2.9 1-6.1-4.4-4.3 6.1-.9z' }));
+  const hero = el('div', { class: 'medal' },
+    el('span', { class: 'ribbon l' }), el('span', { class: 'ribbon r' }),
+    el('div', { class: 'disc' }, star));
+  return FX.celebrate({
+    kind: 'goal', accent: col,
+    hero,
+    title: 'Haftalık hedef tamam!',
+    line: `Bu haftaki ${T.formatDuration(x.goalMin * T.MINUTE)} hedefini tutturdun. Hedef avcısı! 🎯`,
+    extra: el('div', { class: 'cel-goal-extra' },
+      el('span', { class: 'cel-course' }, dot(col), el('span', { text: c?.name ?? 'Ders' })),
+      el('div', { class: 'cel-meter', 'aria-hidden': 'true' }, el('i'))),
+    colors: [col, '#ffbd1a', '#ff6589', '#6a58e6', '#0d9c8b'],
+    sound: 'ding',
+  });
+}
+
+const WEEKDAYS = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
+const WEEK_ICON = { done: '✓', rest: '❄', missed: '·', today: '', future: '' };
+function weekStrip(week, t) {
+  const today = T.startOfDay(t);
+  return el('div', { class: 'week-strip', role: 'list', 'aria-label': 'Bu hafta' }, week.map((d, i) => {
+    const isToday = d.day === today;
+    const label = { done: 'tamam', rest: 'dinlenme günü', missed: 'kaçırıldı', today: 'bugün, henüz değil', future: 'gelecek' }[d.status];
+    return el('div', {
+      class: `wk ${d.status}${isToday ? ' is-today today' : ''}`, role: 'listitem', 'data-day': d.iso,
+      'aria-label': `${WEEKDAYS[i]}: ${label}`,
+    }, el('i', { 'aria-hidden': 'true', text: WEEK_ICON[d.status] }), el('span', { 'aria-hidden': 'true', text: WEEKDAYS[i] }));
+  }));
+}
+
+function streakSheet() {
+  const t = now();
+  const all = sessionsWithActive(t);
+  const minMin = streakMinutes();
+  const st = I.streak(all, t, minMin);
+  const todayMin = Math.floor([...T.totalsByCourse(all, T.rangeFor('today', t)).values()].reduce((a, b) => a + b, 0) / T.MINUTE);
+  openSheet((sheet, close) => {
+    sheet.append(
+      el('h3', { class: 'sr-only', text: 'Seri' }),
+      el('div', { class: 'streak-hero' + (st.todayDone ? ' lit' : '') },
+        FX.flame({ size: 72, lit: st.todayDone }),
+        el('div', {},
+          el('b', { text: String(st.current) }),
+          el('span', { text: st.current === 1 ? 'günlük seri' : 'günlük seri' }),
+          el('p', { class: 'muted small', text: st.todayDone ? 'Bugün tamam. Alev yanıyor! 🔥' : `Bugün ${todayMin}/${minMin} dk · seriyi yakmak için ${Math.max(0, minMin - todayMin)} dk daha` }))),
+      el('div', { class: 'streak-stats' },
+        el('div', {}, el('small', { text: 'En uzun seri' }), el('b', { text: `${st.best} gün` })),
+        el('div', {}, el('small', { text: 'Dinlenme hakkı' }), el('b', { text: st.restUsed ? 'Kullanıldı' : '1 gün var' }))),
+      weekStrip(I.streakWeek(all, t, minMin), t),
+      el('div', { class: 'week-legend' },
+        el('span', {}, el('i', { style: { background: 'var(--flame)' } }), 'Tamam'),
+        el('span', {}, el('i', { style: { background: 'var(--ice)' } }), 'Dinlenme günü'),
+        el('span', {}, el('i', { style: { background: 'var(--line-strong)' } }), 'Kaçırıldı')),
+      el('p', { class: 'muted small', text: `Günde en az ${T.formatDuration(minMin * T.MINUTE)} çalıştığın ardışık günler. Her hafta 1 gün dinlenme hakkın var; o gün seriyi bozmaz. Süreyi Ayarlar → Seri bölümünden değiştirebilirsin.` }),
+      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary-btn', text: 'Tamam', onclick: close })));
+  });
+}
+
 function timerAction(act) {
   const t = now();
+  let finished = null;
   try {
     if (act === 'start') {
       M.startTimer(state, $('#timer-course').value, t);
       setSelectedCourse(state.active.courseId);
-    } else if (act === 'pause') M.pauseTimer(state, t);
-    else if (act === 'resume') M.resumeTimer(state, t);
+      Sound.play('start');
+      Sound.buzz(15);
+    } else if (act === 'pause') { M.pauseTimer(state, t); Sound.play('pause'); }
+    else if (act === 'resume') { M.resumeTimer(state, t); Sound.play('start'); }
     else if (act === 'finish') {
-      const s = M.finishTimer(state, t);
-      if (s) setTimeout(() => reflectionSheet(s), 0);
-      else toast('1 saniyeden kısa olduğu için kaydedilmedi.');
+      finished = M.finishTimer(state, t);
+      if (!finished) toast('1 saniyeden kısa olduğu için kaydedilmedi.');
     }
   } catch (e) {
     if (!(e instanceof M.DataError)) throw e;
     toast(e.message);
   }
-  commit();
+  const fresh = commit({ celebrate: act === 'finish' });
+  if (finished) {
+    const s = finished;
+    if (!fresh.length) { Sound.play('finish'); Sound.buzz([15, 40, 25]); }
+    setTimeout(async () => {
+      await celebrateAll(fresh);
+      reflectionSheet(s);
+    }, 0);
+  }
 }
 
 function bind() {
@@ -1244,14 +1542,32 @@ function bind() {
   });
   $('#course-cards').addEventListener('click', (e) => {
     const b = e.target.closest('[data-course]');
-    if (!b) return;
-    if (state.active) {
-      if (state.active.courseId !== b.dataset.course) toast('Ders değiştirmek için önce kronometreyi bitirin.');
-      return;
-    }
-    setSelectedCourse(b.dataset.course);
-    renderHome();
+    if (b) pickCourse(b.dataset.course);
   });
+  $('#course-picker').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pick]');
+    if (b && !b.disabled) pickCourse(b.dataset.pick);
+  });
+  // Ses: iOS'ta AudioContext yalnızca dokunuşla açılır
+  document.addEventListener('pointerdown', () => Sound.unlock(), { capture: true });
+  // Çok hafif dokunma sesi: sekmeler, seçimler, puanlar
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#tabbar button, #period-tabs button, .mood-row button, .scale-row button, .palette button, .tgl')) Sound.play('tap');
+  }, { capture: true });
+  const paintSound = () => {
+    const on = Sound.isOn();
+    $('#sound-btn').setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('#sound-btn').setAttribute('aria-label', on ? 'Sesler açık (kapatmak için dokun)' : 'Sesler kapalı (açmak için dokun)');
+    $('#sound-toggle').setAttribute('aria-checked', on ? 'true' : 'false');
+  };
+  const flipSound = () => {
+    Sound.setOn(!Sound.isOn());
+    paintSound();
+    toast(Sound.isOn() ? '🔊 Sesler açık' : '🔇 Sesler kapalı');
+  };
+  $('#sound-btn').addEventListener('click', flipSound);
+  $('#sound-toggle').addEventListener('click', flipSound);
+  paintSound();
   $('#period-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-period]');
     if (!b) return;
@@ -1313,16 +1629,7 @@ function bind() {
     toast('Seri süresi güncellendi.');
   });
   $('#stats-sem').addEventListener('change', (e) => { statsSem = e.target.value; renderStats(); });
-  $('#streak-chip').addEventListener('click', () => {
-    const b = $('#streak-chip').dataset;
-    const minMin = state.settings?.streakMin ?? M.DEFAULT_STREAK_MIN;
-    messageSheet('Seri', `Günde en az ${T.formatDuration(minMin * T.MINUTE)} çalıştığın ardışık günler. Her hafta 1 gün dinlenme hakkın var; o gün seriyi bozmaz.`, [
-      `Şimdiki seri: ${b.current} gün`,
-      `En uzun seri: ${b.best} gün`,
-      b.rest ? 'Bu haftaki dinlenme hakkını kullandın.' : 'Bu hafta dinlenme hakkın duruyor.',
-      'Süreyi Ayarlar → Seri bölümünden değiştirebilirsin.',
-    ]);
-  });
+  $('#streak-chip').addEventListener('click', () => { Sound.play('pop'); streakSheet(); });
   $('#import-btn').addEventListener('click', () => $('#import-file').click());
   $('#import-file').addEventListener('change', async (e) => {
     const f = e.target.files && e.target.files[0];
@@ -1394,6 +1701,7 @@ function registerSW() {
 // ---------- Başlat ----------
 
 function init() {
+  loadFired(); // ilk açılışta (anahtar yoksa) mevcut başarılar sessizce "kutlandı" sayılır
   const r = reloadFromStorage();
   sync = createSync({
     storage: localStorage,

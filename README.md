@@ -16,6 +16,9 @@ Analitik veya takip kodu yoktur.
 | `js/merge.js` | Senkron için üç yönlü birleştirme (iki cihazda eklenenler birleşir, silinen silinmiş kalır) |
 | `js/sync.js`, `js/firebase-config.js` | Firebase Auth + Firestore senkronu (REST, SDK yok) ve bağlantı bilgileri |
 | `js/app.js` | Arayüz (yalnızca `textContent` ile yazar, `innerHTML` yok) |
+| `js/celebrate.js` | Kutlama tetikleyicileri (seri, haftalık hedef); atılanlar eşitlenmeyen `dersZamani.kutlamalar` anahtarında |
+| `js/fx.js`, `js/sound.js` | Alev maskotu, konfeti, sayı animasyonları; Web Audio ile sentezlenen sesler (`dersZamani.ses`) |
+| `fonts/` | Nunito, Plus Jakarta Sans, DM Mono (woff2, latin + latin-ext; SIL OFL 1.1, lisanslar `fonts/OFL-*.txt`) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA: çevrimdışı açılış, ana ekran ikonu |
 | `tests/` | Birim ve tarayıcı testleri (uygulamanın çalışması için gerekmez) |
 

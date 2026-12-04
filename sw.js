@@ -1,7 +1,7 @@
 // Ders Zamanı service worker — çevrimdışı açılış ve sürümlü önbellek.
 // Yeni sürüm yayımlarken VERSION'ı artırın (js/app.js içindeki APP_VERSION ile aynı).
 // Değişen VERSION yeni bir önbellek adı üretir; etkinleşince eski önbellekler silinir.
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CACHE = `ders-zamani-${VERSION}`;
 const ASSETS = [
   './',
@@ -13,12 +13,23 @@ const ASSETS = [
   './js/merge.js',
   './js/insights.js',
   './js/sync.js',
+  './js/celebrate.js',
+  './js/sound.js',
+  './js/fx.js',
   './js/firebase-config.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
+  './fonts/nunito-latin.woff2',
+  './fonts/nunito-latin-ext.woff2',
+  './fonts/jakarta-latin.woff2',
+  './fonts/jakarta-latin-ext.woff2',
+  './fonts/dmmono-400-latin.woff2',
+  './fonts/dmmono-400-latin-ext.woff2',
+  './fonts/dmmono-500-latin.woff2',
+  './fonts/dmmono-500-latin-ext.woff2',
 ];
 
 self.addEventListener('install', (event) => {
