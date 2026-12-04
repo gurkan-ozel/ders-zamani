@@ -73,7 +73,7 @@ function fakeFirebase() {
       if (opts.headers?.Authorization !== `Bearer tok-${uid}`) return json(403, { error: { status: 'PERMISSION_DENIED' } });
       const doc = db.get(uid);
       if (!opts.method || opts.method === 'GET') {
-        if (!doc) return json(404, { error: { status: 'NOT_FOUND', message: 'Document not found' } });
+        if (!doc) return json(404, { error: { status: 'NOT_FOUND', message: `Document "projects/p/databases/(default)/documents/users/${uid}" not found.` } });
         return json(200, { fields: { data: { stringValue: doc.data } }, updateTime: doc.updateTime });
       }
       const ut = u.searchParams.get('currentDocument.updateTime');

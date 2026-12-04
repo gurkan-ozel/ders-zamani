@@ -117,14 +117,16 @@ export function createSync({ storage, getState, applyState, onStatus = () => {},
   function firestoreError(res, body) {
     const msg = body?.error?.message || '';
     if (res.status === 403) return new SyncError('Bulut erişimi reddedildi. Firestore kurallarını kontrol edin.');
-    if (res.status === 404 && /database/i.test(msg)) return new SyncError('Firestore veritabanı henüz oluşturulmamış.');
+    if (res.status === 404 && /database.*does not exist/i.test(msg)) return new SyncError('Firestore veritabanı henüz oluşturulmamış.');
     if (res.status === 401) return new SyncError('Oturum geçersiz; tekrar giriş yapın.', { signOut: true });
     return new SyncError(`Bulut hatası (${res.status}${msg ? `: ${msg}` : ''}).`);
   }
 
   async function getRemote() {
     const { res, body } = await request(docUrl(), { headers: { Authorization: `Bearer ${await token()}` } });
-    if (res.status === 404 && body?.error?.status === 'NOT_FOUND' && !/database/i.test(body.error.message || '')) {
+    // Belge yoksa (ilk giriş) mesaj "Document \"projects/…/databases/(default)/…\" not found" olur;
+    // veritabanı yoksa "The database (default) does not exist…".
+    if (res.status === 404 && body?.error?.status === 'NOT_FOUND' && !/does not exist/i.test(body.error.message || '')) {
       return { state: null, updateTime: null };
     }
     if (!res.ok) throw firestoreError(res, body);
