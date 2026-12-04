@@ -16,7 +16,7 @@
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-html, body { overflow-x: hidden; }
+html, body { overflow-x: clip; } /* hidden, body'yi kaydırma kabı yapıp Chrome masaüstünde fare tekerleğini bozuyordu */
 body {
   margin: 0;
   background: var(--bg);
