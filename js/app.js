@@ -3,14 +3,16 @@
 
 import * as M from './model.js';
 import * as T from './time.js';
+import { createSync } from './sync.js';
 
-export const APP_VERSION = '1.0.0'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.1.0'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 
 let state;
 let view = 'home';
 let period = 'week';
 let lastDay = T.startOfDay(Date.now());
+let sync;
 
 const $ = (sel) => document.querySelector(sel);
 const now = () => Date.now();
@@ -61,6 +63,14 @@ function commit() {
   } catch {
     toast('Kaydedilemedi: cihaz depolama alanı dolu olabilir.');
   }
+  renderAll();
+  sync.schedule();
+}
+
+// Buluttan gelen birleşik durumu uygular (bulut senkronu çağırır).
+function applySynced(next) {
+  state = next;
+  try { M.save(localStorage, state); } catch { /* yer yok */ }
   renderAll();
 }
 
@@ -310,6 +320,100 @@ function renderSettings() {
   }));
   if (document.activeElement?.id !== 'sem-start') $('#sem-start').value = state.semester.start;
   if (document.activeElement?.id !== 'sem-end') $('#sem-end').value = state.semester.end;
+  renderSync();
+}
+
+// ---------- Bulut senkronu (Ayarlar) ----------
+
+function syncStatusText() {
+  const st = sync.status;
+  if (st.state === 'syncing') return 'Eşitleniyor…';
+  if (st.state === 'error') return st.error;
+  if (st.lastSync) return `Son eşitleme: ${new Date(st.lastSync).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+  return '';
+}
+
+function renderSync() {
+  const box = $('#sync-box');
+  if (!sync.configured) {
+    box.dataset.mode = 'off';
+    box.replaceChildren(el('p', { class: 'muted small', text: 'Bulut senkronu bu sürümde henüz kurulmadı. Veriler yalnızca bu cihazda.' }));
+    return;
+  }
+  const acc = sync.account;
+  if (acc) {
+    box.dataset.mode = 'in';
+    const st = sync.status;
+    box.replaceChildren(
+      el('p', { text: `Hesap: ${acc.email}` }),
+      el('p', { class: `small ${st.state === 'error' ? 'sync-error' : 'muted'}`, id: 'sync-status', text: syncStatusText() }),
+      el('button', {
+        type: 'button', class: 'primary-btn', text: 'Şimdi eşitle', disabled: st.state === 'syncing',
+        onclick: () => sync.syncNow(),
+      }),
+      el('button', {
+        type: 'button', class: 'ghost-btn', text: 'Çıkış yap',
+        onclick: async () => {
+          const ok = await confirmSheet({
+            title: 'Çıkış yapılsın mı?',
+            message: 'Veriler bu cihazda kalır, ama artık diğer cihazlarla eşitlenmez.',
+            confirmText: 'Çıkış yap',
+          });
+          if (ok) { sync.signOut(); renderSync(); }
+        },
+      }));
+    return;
+  }
+  // Giriş formu: yazarken yeniden çizilmesin diye yalnızca bir kez kurulur
+  if (box.dataset.mode === 'out') {
+    const msg = $('#sync-msg');
+    if (sync.status.state === 'error') msg.textContent = sync.status.error;
+    return;
+  }
+  box.dataset.mode = 'out';
+  const email = el('input', {
+    class: 'input', type: 'email', id: 'sync-email', placeholder: 'E-posta', autocomplete: 'username',
+    autocapitalize: 'off', spellcheck: 'false', required: true,
+  });
+  const pass = el('input', {
+    class: 'input', type: 'password', id: 'sync-pass', placeholder: 'Şifre (en az 6 karakter)',
+    autocomplete: 'current-password', minlength: 6, required: true,
+  });
+  const msg = el('p', { class: 'small sync-error', id: 'sync-msg' });
+  let busy = false;
+  const go = async (create) => {
+    if (busy) return;
+    if (!email.value.trim() || !pass.value) { msg.textContent = 'E-posta ve şifre girin.'; return; }
+    busy = true;
+    msg.textContent = create ? 'Hesap oluşturuluyor…' : 'Giriş yapılıyor…';
+    try {
+      await sync.signIn(email.value, pass.value, create);
+      box.dataset.mode = '';
+      renderSync();
+      toast(sync.status.state === 'ok' ? 'Giriş yapıldı, veriler eşitlendi.' : 'Giriş yapıldı.');
+    } catch (e) {
+      msg.textContent = e.message;
+    } finally {
+      busy = false;
+    }
+  };
+  const form = el('form', { novalidate: true, class: 'sync-form' },
+    el('p', { class: 'muted small', text: 'Aynı hesapla Mac, iPad ve iPhone\'da giriş yapın; veriler otomatik eşitlenir. İlk girişte bu cihazdaki kayıtlar buluta yüklenir, hiçbiri silinmez.' }),
+    email, pass, msg,
+    el('button', { type: 'submit', class: 'primary-btn', text: 'Giriş yap' }),
+    el('button', { type: 'button', class: 'ghost-btn', text: 'Hesap oluştur', onclick: () => go(true) }),
+    el('button', {
+      type: 'button', class: 'link-btn', text: 'Şifremi unuttum',
+      onclick: async () => {
+        if (!email.value.trim()) { msg.textContent = 'Önce e-postanızı yazın.'; return; }
+        try {
+          await sync.resetPassword(email.value);
+          msg.textContent = 'Şifre sıfırlama e-postası gönderildi.';
+        } catch (e) { msg.textContent = e.message; }
+      },
+    }));
+  form.addEventListener('submit', (e) => { e.preventDefault(); go(false); });
+  box.replaceChildren(form);
 }
 
 // ---------- Sheet (alt pencere) ----------
@@ -561,6 +665,7 @@ async function importBackupFile(file) {
     `Dönem: ${s.semester.start} – ${s.semester.end}`,
     ...result.warnings,
     `Bu cihazdaki mevcut veriler (${state.courses.length} ders, ${state.sessions.length} oturum${state.active ? ', açık kronometre' : ''}) silinip yedektekiyle değiştirilecek.`,
+    ...(sync.account ? ['Bulut senkronu açık: diğer cihazlarınızdaki veriler de yedektekiyle değişecek.'] : []),
   ];
   const ok = await confirmSheet({
     title: 'Yedek geri yüklensin mi?',
@@ -707,6 +812,12 @@ function bind() {
   document.addEventListener('visibilitychange', refresh);
   window.addEventListener('pageshow', refresh);
   window.addEventListener('focus', refresh);
+  // Bulut: uygulama öne gelince, bağlantı dönünce ve açıkken dakikada bir eşitle
+  const pull = () => { if (document.visibilityState === 'visible') sync.schedule(300); };
+  document.addEventListener('visibilitychange', pull);
+  window.addEventListener('focus', pull);
+  window.addEventListener('online', pull);
+  setInterval(pull, 60_000);
 
   setInterval(tick, 1000);
 }
@@ -753,6 +864,12 @@ function registerSW() {
 
 function init() {
   const r = reloadFromStorage();
+  sync = createSync({
+    storage: localStorage,
+    getState: () => state,
+    applyState: applySynced,
+    onStatus: () => { if (view === 'settings') renderSync(); },
+  });
   if (r.fresh && !r.warnings.length) {
     try { M.save(localStorage, state); } catch { /* yok */ }
   }
@@ -761,6 +878,7 @@ function init() {
   showView('home');
   if (r.warnings.length) messageSheet('Uyarı', r.warnings[0], r.warnings.slice(1));
   registerSW();
+  sync.syncNow();
 }
 
 init();

@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Ders Zamanı</title>
-  <meta name="description" content="Ders bazında çalışma süresi takibi. Veriler yalnızca bu cihazda saklanır.">
+  <meta name="description" content="Ders bazında çalışma süresi takibi.">
   <meta name="theme-color" content="#f7f2e8">
   <meta name="color-scheme" content="light">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -98,6 +98,9 @@
         <button type="submit" class="primary-btn">Dönemi kaydet</button>
       </form>
 
+      <h2 class="section-title">Senkronizasyon</h2>
+      <div class="card" id="sync-box"></div>
+
       <h2 class="section-title">Yedek</h2>
       <div class="card">
         <button type="button" class="primary-btn" id="export-btn">Yedeği indir</button>
@@ -106,7 +109,7 @@
         <p class="muted small">Yedek bir JSON dosyasıdır. Geri yükleme bu cihazdaki verilerin yerini alır.</p>
       </div>
 
-      <p class="muted small about">Veriler yalnızca bu cihazda saklanır; hiçbir sunucuya gönderilmez. Hesap, reklam veya takip yok.<br>Sürüm <span id="app-version"></span></p>
+      <p class="muted small about">Veriler bu cihazda saklanır. Giriş yaparsanız yalnızca kendi Firebase hesabınızla eşitlenir. Reklam veya takip yok.<br>Sürüm <span id="app-version"></span></p>
     </section>
   </main>
 
