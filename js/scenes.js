@@ -140,6 +140,23 @@ function wash() {
   };
 }
 
+// ============ Gün döngüsü (yağmur sahnesi) ============
+// Güneş 06:00'da doğar, 12:00'de tepe noktasında (türev 0), 18:00'de batar; gece ay aynı parabolü izler.
+// night: 0 = gündüz, 1 = gece (doğuş/batış çevresinde ±30 dk yumuşak geçiş). dusk: alacakaranlık tonu.
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+export const SKY = { rise: 6, set: 18, x0: 56, x1: 305, horizon: 204, peak: 72 };
+export function skyAt(date) {
+  const h = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
+  const { rise, set, x0, x1, horizon, peak } = SKY;
+  const len = set - rise;
+  const arc = (t) => ({ x: x0 + (x1 - x0) * t, y: horizon - (horizon - peak) * 4 * t * (1 - t) });
+  const day = h >= rise && h < set;
+  const t = day ? (h - rise) / len : ((h - set + 24) % 24) / (24 - len);
+  const night = 1 - (smooth(rise - 0.5, rise + 0.5, h) - smooth(set - 0.5, set + 0.5, h));
+  const dusk = Math.max(0, 1 - Math.abs(h - rise) / 1.2, 1 - Math.abs(h - set) / 1.2);
+  return { h, day, t, night, dusk, sun: day ? arc(t) : null, moon: day ? null : arc(t) };
+}
+
 // ============ 2 · Yağmurlu oda ============
 function rain() {
   const p = `lf${++uid}`;
@@ -157,6 +174,14 @@ function rain() {
   s('stop', { offset: 0, 'stop-color': 'var(--sun)' }, sun);
   s('stop', { offset: '.6', 'stop-color': 'var(--sun)', 'stop-opacity': '.5' }, sun);
   s('stop', { offset: 1, 'stop-color': 'var(--sun)', 'stop-opacity': 0 }, sun);
+  const moonG = s('radialGradient', { id: `${p}-moon` }, defs);
+  s('stop', { offset: 0, 'stop-color': '#fff6d8', 'stop-opacity': '.55' }, moonG);
+  s('stop', { offset: 1, 'stop-color': '#fff6d8', 'stop-opacity': 0 }, moonG);
+  lg('night', '#0e1230', '#2b2552');
+  const lampG = s('radialGradient', { id: `${p}-lamp` }, defs);
+  s('stop', { offset: 0, 'stop-color': 'var(--glow)', 'stop-opacity': '.55' }, lampG);
+  s('stop', { offset: '.5', 'stop-color': 'var(--glow)', 'stop-opacity': '.18' }, lampG);
+  s('stop', { offset: 1, 'stop-color': 'var(--glow)', 'stop-opacity': 0 }, lampG);
   const win = s('clipPath', { id: `${p}-win` }, defs); s('rect', { x: 48, y: 38, width: 265, height: 196, rx: 16 }, win);
   const flt = s('filter', { id: `${p}-soft`, x: '-20%', y: '-20%', width: '140%', height: '140%' }, defs);
   s('feDropShadow', { dx: 0, dy: 6, stdDeviation: 6, 'flood-color': '#342454', 'flood-opacity': '.14' }, flt);
@@ -165,9 +190,23 @@ function rain() {
   s('rect', { x: 38, y: 28, width: 285, height: 216, rx: 24, fill: 'var(--frame)', filter: `url(#${p}-soft)` }, root);
   const sky = s('g', { 'clip-path': `url(#${p}-win)` }, root);
   s('rect', { x: 48, y: 38, width: 265, height: 196, fill: `url(#${p}-sky)` }, sky);
-  s('circle', { cx: 252, cy: 96, r: 46, fill: `url(#${p}-sun)` }, sky);
-  s('circle', { cx: 252, cy: 96, r: 17, fill: 'var(--sun)' }, sky);
-  const far = s('g', { fill: 'var(--bld-far)' }, sky), near = s('g', { fill: 'var(--bld-near)' }, sky), lights = s('g', {}, sky);
+  // gece gökyüzü + alacakaranlık (opaklıkları saate göre)
+  const nightSky = s('rect', { cls: 'night-sky', x: 48, y: 38, width: 265, height: 196, fill: `url(#${p}-night)`, opacity: 0 }, sky);
+  const duskSky = s('rect', { cls: 'dusk-sky', x: 48, y: 38, width: 265, height: 196, fill: '#ff9a6b', opacity: 0 }, sky);
+  const stars = s('g', { cls: 'stars', opacity: 0 }, sky);
+  const RSt = rng(23);
+  for (let i = 0; i < 26; i++) s('circle', { cls: i % 3 ? 'star' : 'star tw2', cx: (52 + RSt() * 257).toFixed(1), cy: (42 + RSt() * 120).toFixed(1), r: (0.6 + RSt() * 0.9).toFixed(2), fill: '#fff', delay: `${-RSt() * 4}s` }, stars);
+  const sunG = s('g', { cls: 'sun-g', opacity: 0 }, sky);
+  s('circle', { r: 46, fill: `url(#${p}-sun)` }, sunG);
+  s('circle', { r: 17, fill: 'var(--sun)' }, sunG);
+  const moonEl = s('g', { cls: 'moon-g', opacity: 0 }, sky);
+  s('circle', { r: 40, fill: `url(#${p}-moon)` }, moonEl);
+  s('circle', { r: 14, fill: '#f6f1dc' }, moonEl);
+  s('circle', { cx: -4, cy: -3, r: 3.2, fill: '#cfc8ae', opacity: '.55' }, moonEl);
+  s('circle', { cx: 5, cy: 4, r: 2.2, fill: '#cfc8ae', opacity: '.5' }, moonEl);
+  s('circle', { cx: 3, cy: -7, r: 1.4, fill: '#cfc8ae', opacity: '.45' }, moonEl);
+  const far = s('g', { fill: 'var(--bld-far)' }, sky), near = s('g', { fill: 'var(--bld-near)' }, sky);
+  const lights = s('g', {}, sky);
   [[44, 150, 30], [72, 128, 26], [96, 160, 34], [128, 118, 24], [150, 146, 32], [184, 132, 28], [210, 108, 22], [230, 150, 30], [258, 126, 30], [286, 140, 34]]
     .forEach(([x, y, w]) => s('rect', { x, y, width: w, height: 240 - y, rx: 4 }, far));
   const wins = [];
@@ -196,6 +235,7 @@ function rain() {
     const u = (i + 0.5) / 12 * 2;
     const [x, y] = u < 1 ? [qb(u, 46, 113, 180.5), qb(u, 42, 80, 52)] : [qb(u - 1, 180.5, 248, 315), qb(u - 1, 52, 24, 42)];
     s('rect', { x: x - 1.5, y, width: 3, height: 3, fill: 'var(--muted)', opacity: '.6' }, bulbs);
+    s('circle', { cx: x, cy: y + 7, r: 8.5, fill: BC[i % 4], cls: 'halo', delay: `${-i * 0.7}s` }, bulbs);
     s('ellipse', { cx: x, cy: y + 7, rx: 3.6, ry: 4.6, fill: BC[i % 4], cls: 'bulb', delay: `${-i * 0.7}s` }, bulbs);
   }
   s('rect', { x: 28, y: 240, width: 305, height: 14, rx: 7, fill: 'var(--frame)', filter: `url(#${p}-soft)` }, root);
@@ -204,7 +244,7 @@ function rain() {
   s('path', { cls: 'leaf b', d: 'M66 236 q10 -26 30 -30 q-2 22 -30 30z', fill: '#2f8f69' }, root);
   s('path', { cls: 'leaf', d: 'M66 236 q-2 -30 8 -42 q8 20 -8 42z', fill: '#49b689' }, root);
   s('path', { d: 'M52 228 h28 l-3 14 a4 4 0 0 1 -4 3 h-14 a4 4 0 0 1 -4 -3z', fill: '#e8846b' }, root);
-  s('circle', { cls: 'glow', cx: 118, cy: 318, r: 120, fill: `url(#${p}-glow)` }, root);
+  const lampOn = [s('circle', { cls: 'glow', cx: 118, cy: 318, r: 120, fill: `url(#${p}-glow)` }, root)];
   // masa
   s('rect', { x: 0, y: 318, width: 361, height: 16, rx: 4, fill: 'var(--desk)' }, root);
   s('rect', { x: 0, y: 332, width: 361, height: 88, fill: 'var(--desk-front)' }, root);
@@ -218,7 +258,7 @@ function rain() {
   s('path', { d: 'M64 316 L86 262 L118 252', fill: 'none', stroke: 'var(--lamp)', 'stroke-width': 6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
   s('circle', { cx: 86, cy: 262, r: 5, fill: 'var(--lamp)' }, root);
   s('path', { d: 'M104 236 l34 6 a6 6 0 0 1 4 9 l-12 18 a40 40 0 0 1 -40 -8z', fill: 'var(--lamp)' }, root);
-  s('ellipse', { cls: 'glow', cx: 112, cy: 264, rx: 18, ry: 6, transform: 'rotate(30 112 264)', fill: 'var(--glow)' }, root);
+  lampOn.push(s('ellipse', { cls: 'glow', cx: 112, cy: 264, rx: 18, ry: 6, transform: 'rotate(30 112 264)', fill: 'var(--glow)' }, root));
   // kitap (ayraç aktif dersin renginde)
   s('path', { d: 'M128 322 q28 -10 52 -2 v8 q-24 -8 -52 2z', fill: 'var(--page-c)' }, root);
   s('path', { d: 'M180 320 q24 -8 52 2 v8 q-28 -10 -52 -2z', fill: 'var(--page-c)', opacity: '.92' }, root);
@@ -237,12 +277,38 @@ function rain() {
   s('circle', { cx: 298, cy: 254, r: 19, fill: 'var(--cat)' }, root);
   s('path', { d: 'M283 247 l-2 -20 l15 11z', fill: 'var(--cat)' }, root);
   s('path', { cls: 'ear', d: 'M313 247 l2 -20 l-15 11z', fill: 'var(--cat)' }, root);
+  // gece: oda loşlaşır (pencere hariç), masa lambası ışığı ve süsler karartmanın üstünde kalır
+  s('path', { cls: 'room-dim', d: 'M0 0 H361 V420 H0z M64 38 H297 a16 16 0 0 1 16 16 V218 a16 16 0 0 1 -16 16 H64 a16 16 0 0 1 -16 -16 V54 a16 16 0 0 1 16 -16z', 'fill-rule': 'evenodd', fill: '#0b0d22' }, root);
+  lampOn.push(s('ellipse', { cls: 'lamp-pool', cx: 128, cy: 300, rx: 150, ry: 96, fill: `url(#${p}-lamp)` }, root));
+  root.appendChild(bulbs);
 
-  let lastLit = -1;
+  let lastLit = -1, lastSky = '';
+  const paintSky = (now) => {
+    const k = skyAt(now);
+    const key = `${now.getHours()}:${now.getMinutes()}`;
+    if (key === lastSky) return k;
+    lastSky = key;
+    const f = (v) => v.toFixed(3);
+    root.style.setProperty('--night', f(k.night));
+    nightSky.setAttribute('opacity', f(k.night));
+    duskSky.setAttribute('opacity', f(k.dusk * (0.42 - k.night * 0.22)));
+    stars.setAttribute('opacity', f(smooth(0.35, 1, k.night)));
+    const shade = `brightness(${f(1 - k.night * 0.42)})`;
+    far.style.filter = shade; near.style.filter = shade;
+    if (k.sun) sunG.setAttribute('transform', `translate(${k.sun.x.toFixed(1)} ${k.sun.y.toFixed(1)})`);
+    if (k.moon) moonEl.setAttribute('transform', `translate(${k.moon.x.toFixed(1)} ${k.moon.y.toFixed(1)})`);
+    sunG.setAttribute('opacity', k.sun ? 1 : 0);
+    moonEl.setAttribute('opacity', k.moon ? 1 : 0);
+    root.classList.toggle('night', !k.day);
+    lampOn.forEach((n) => n.classList.toggle('on', !k.day));
+    return k;
+  };
   return {
     root,
     tie: 'Yanan pencere',
+    sky: paintSky,
     update(d) {
+      const k = paintSky(new Date(d.now ?? Date.now()));
       mark.style.setProperty('--cc', d.color);
       const mc = d.colors.find((c) => c !== d.color) || d.color;
       mug.style.setProperty('--cc', mc); handle.style.setProperty('--cc', mc);
@@ -251,7 +317,7 @@ function rain() {
         lastLit = lit;
         winEls.forEach((w, i) => w.setAttribute('class', i < lit ? (i % 5 === 0 ? 'win on twinkle' : 'win on') : 'win'));
       }
-      root.setAttribute('aria-label', `Yağmurlu pencere önünde çalışma masası; ${winEls.length} pencereden ${lit} tanesi yandı`);
+      root.setAttribute('aria-label', `Yağmurlu pencere önünde çalışma masası (${k.day ? 'gündüz, güneş gökte' : 'gece, ay ve yıldızlar çıktı, masa lambası açık'}); ${winEls.length} pencereden ${lit} tanesi yandı`);
     },
   };
 }
