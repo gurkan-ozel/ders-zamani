@@ -13,7 +13,7 @@ import * as Charts from './charts.js';
 import * as Focus from './focus.js';
 import * as Ambient from './ambient.js';
 
-export const APP_VERSION = '1.5.1'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.5.2'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 // Yeni dersler için canlı, birbiriyle uyumlu renkler (beyaz zeminde ≥3:1). Eski renkler aynen korunur.
 const UI_PALETTE = ['#0d9c8b', '#6a58e6', '#e0445a', '#3576dd', '#1d9a52',
@@ -288,10 +288,22 @@ function renderTimer() {
 const RING_C = 2 * Math.PI * 104;
 let ringWasComplete = null;
 let ringLap = null;
-function renderRing(t) {
+// Halkanın hedefi: seçili (ya da çalışan) dersin günlük hedefi varsa o ders; yoksa seri hedefi (tüm dersler).
+function ringGoal(t) {
   const all = sessionsWithActive(t);
-  const today = [...T.totalsByCourse(all, T.rangeFor('today', t)).values()].reduce((x, y) => x + y, 0);
-  const goalMin = streakMinutes();
+  const todayTotals = T.totalsByCourse(all, T.rangeFor('today', t));
+  const c = courseById(getSelectedCourse());
+  if (c && c.dailyGoalMin) {
+    return { course: c, goalMin: c.dailyGoalMin, today: todayTotals.get(c.id) || 0, all };
+  }
+  return { course: null, goalMin: streakMinutes(), today: [...todayTotals.values()].reduce((x, y) => x + y, 0), all };
+}
+
+const fmtMin = (m) => T.formatDuration(m * T.MINUTE);
+
+function renderRing(t) {
+  const rg = ringGoal(t);
+  const { today, goalMin, course } = rg;
   const goal = goalMin * T.MINUTE;
   const k = goal > 0 ? today / goal : 0;
   // Hedef aşılınca halka "tur" atar: her tur farklı renkte (Apple Watch halkaları gibi)
@@ -311,12 +323,22 @@ function renderRing(t) {
   wrap.classList.toggle('complete', complete);
   const bonus = k - 1;
   const mins = Math.floor(today / T.MINUTE);
-  $('#ring-label').textContent = `Bugün ${mins} / ${goalMin} dk`;
-  $('#ring-sub').textContent = complete
-    ? (bonus > 0 ? `Hedef tamam · +${mins - goalMin} dk bonus` : 'Günlük hedef tamam ✓')
-    : `Seriye ${goalMin - mins} dk kaldı`;
+  if (course) {
+    // Ders hedefi: seri (30 dk vb.) arka planda ayrıca izlenir, burada küçük bir notla gösterilir
+    const st = I.streak(rg.all, t, streakMinutes());
+    $('#ring-label').textContent = `${course.name} · ${T.formatDuration(today)} / ${fmtMin(goalMin)}`;
+    $('#ring-sub').textContent = (complete
+      ? (bonus > 0 ? `Ders hedefi tamam · +${fmtMin(mins - goalMin)}` : 'Ders hedefi tamam ✓')
+      : `Hedefe ${fmtMin(goalMin - mins)} kaldı`) + (st.todayDone ? ' · seri ✓' : '');
+  } else {
+    $('#ring-label').textContent = `Bugün ${mins} / ${goalMin} dk`;
+    $('#ring-sub').textContent = complete
+      ? (bonus > 0 ? `Hedef tamam · +${mins - goalMin} dk bonus` : 'Günlük hedef tamam ✓')
+      : `Seriye ${goalMin - mins} dk kaldı`;
+  }
+  wrap.dataset.goal = course ? 'course' : 'streak';
   // Kronometre çalışırken hedef geçildiyse küçük bir kutlama (tam ekran değil; bitirince gelir)
-  if (ringWasComplete === false && complete && state.active
+  if (ringWasComplete === false && complete && state.active && !course
     && !I.streak(state.sessions, t, goalMin).todayDone) {
     wrap.classList.remove('pop'); void wrap.offsetWidth; wrap.classList.add('pop');
     Sound.play('ding');
@@ -325,8 +347,16 @@ function renderRing(t) {
     chip.classList.remove('ignite'); void chip.offsetWidth; chip.classList.add('ignite');
     toast('Günlük hedef tamam! Bitirince serin işlenecek 🔥');
   }
-  ringWasComplete = complete;
+  if (ringWasComplete === false && complete && state.active && course) {
+    wrap.classList.remove('pop'); void wrap.offsetWidth; wrap.classList.add('pop');
+    Sound.play('ding');
+    Sound.buzz(30);
+    toast(`${course.name}: günlük hedef tamam! 🎯`);
+  }
+  if (ringCourse !== (course ? course.id : null)) { ringCourse = course ? course.id : null; ringWasComplete = null; }
+  else ringWasComplete = complete;
 }
+let ringCourse = null;
 
 function renderHomeNumbers() {
   const t = now();
@@ -464,8 +494,10 @@ function focusData(t = now()) {
   if (!a) return { active: false };
   const running = a.runningSince != null;
   const all = sessionsWithActive(t);
-  const goalMin = streakMinutes();
-  const snap = CD.focusSnapshot(all, t, goalMin);
+  const fc = courseById(a.courseId);
+  // Çalışılan dersin günlük hedefi varsa sahne o derse göre dolar
+  const goalMin = fc?.dailyGoalMin || streakMinutes();
+  const snap = CD.focusSnapshot(fc?.dailyGoalMin ? all.filter((x) => x.courseId === fc.id) : all, t, goalMin);
   const c = courseById(a.courseId);
   const color = safeColor(c?.color);
   const elapsed = T.activeElapsed(a, t);
@@ -1649,6 +1681,7 @@ function bind() {
   $('#timer-course').addEventListener('change', (e) => {
     setSelectedCourse(e.target.value);
     renderHomeNumbers();
+    renderRing(now());
   });
   $('#course-cards').addEventListener('click', (e) => {
     const b = e.target.closest('[data-course]');
