@@ -1488,3 +1488,18 @@ svg.chart.anim .arc { animation: fadeIn .5s ease both; animation-delay: calc(var
 [data-theme="cozy"] .f-tie { box-shadow: inset 0 0 0 1.5px var(--tint-1-edge); background: var(--tint-1); }
 [data-theme="cozy"] .f-tie.done { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--good) 35%, transparent); }
 [data-theme="cozy"] input[type="range"]::-webkit-slider-runnable-track { background: var(--hatch), var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* ---- Günlük hedef (1.5.1) ---- */
+button.ring-label {
+  border: 0; background: transparent; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  min-height: 32px; transition: background .15s ease, transform .15s var(--spring, ease);
+}
+button.ring-label:hover, button.ring-label:focus-visible { background: var(--accent-soft); color: var(--accent-ink); }
+button.ring-label:active { transform: scale(.96); }
+button.ring-label:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.daily-goal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 4px; }
+.daily-goal-grid button {
+  min-height: 48px; border-radius: 14px; border: 1.5px solid var(--line-strong); background: var(--surface, #fff);
+  color: var(--fg); font-family: var(--font-display); font-weight: 800; font-size: 15px;
+}
+.daily-goal-grid button[aria-pressed="true"] { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }

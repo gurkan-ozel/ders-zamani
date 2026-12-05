@@ -73,7 +73,7 @@
             <g class="ring-knob" id="ring-knob"><circle cx="120" cy="16" r="5.5"/></g>
           </svg>
           <div class="ring-center">
-            <p class="ring-label" id="ring-label">Bugün 0 / 30 dk</p>
+            <button type="button" class="ring-label" id="ring-label" aria-label="Günlük hedefi değiştir">Bugün 0 / 30 dk</button>
             <div class="clock" id="clock" aria-live="off">00:00:00</div>
             <p class="ring-sub" id="ring-sub"></p>
           </div>
@@ -213,12 +213,12 @@
       <div class="card" id="sem-admin"></div>
       <button type="button" class="ghost-btn" id="add-sem-btn">+ Geçmiş dönem ekle</button>
 
-      <h2 class="section-title">Seri</h2>
+      <h2 class="section-title">Günlük hedef</h2>
       <div class="card">
-        <label class="form-field">Seri için günlük en az
+        <label class="form-field">Her gün en az
           <select id="streak-min" class="select"></select>
         </label>
-        <p class="muted small">Bu süreye ulaştığın günler seriyi sürdürür. Her hafta 1 gün dinlenme hakkın var.</p>
+        <p class="muted small">Ana sayfadaki halka bu hedefe göre dolar. Hedefi tuttuğun günler seriyi sürdürür; her hafta 1 gün dinlenme hakkın var. Ana sayfada halkadaki “Bugün … dk” yazısına dokunarak da değiştirebilirsin.</p>
       </div>
 
       <h2 class="section-title">Ses ve titreşim</h2>

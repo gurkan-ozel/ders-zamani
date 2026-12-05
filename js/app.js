@@ -13,7 +13,7 @@ import * as Charts from './charts.js';
 import * as Focus from './focus.js';
 import * as Ambient from './ambient.js';
 
-export const APP_VERSION = '1.5.0'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.5.1'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 // Yeni dersler için canlı, birbiriyle uyumlu renkler (beyaz zeminde ≥3:1). Eski renkler aynen korunur.
 const UI_PALETTE = ['#0d9c8b', '#6a58e6', '#e0445a', '#3576dd', '#1d9a52',
@@ -311,7 +311,7 @@ function renderRing(t) {
   wrap.classList.toggle('complete', complete);
   const bonus = k - 1;
   const mins = Math.floor(today / T.MINUTE);
-  $('#ring-label').textContent = `Bugün ${mins} / ${goalMin} dk`;
+  $('#ring-label').textContent = `Bugün ${mins} / ${goalMin} dk ✎`;
   $('#ring-sub').textContent = complete
     ? (bonus > 0 ? `Hedef tamam · +${mins - goalMin} dk bonus` : 'Günlük hedef tamam ✓')
     : `Seriye ${goalMin - mins} dk kaldı`;
@@ -801,7 +801,7 @@ function renderSettings() {
 
   const sm = $('#streak-min');
   const cur = state.settings?.streakMin ?? M.DEFAULT_STREAK_MIN;
-  const opts = [...new Set([15, 30, 45, 60, 90, 120, 180, cur])].sort((a, b) => a - b);
+  const opts = [...new Set([...DAILY_GOAL_OPTS, cur])].sort((a, b) => a - b);
   sm.replaceChildren(...opts.map((m) => el('option', { value: m, text: T.formatDuration(m * T.MINUTE) })));
   sm.value = String(cur);
   renderSync();
@@ -1167,6 +1167,43 @@ function manualSheet() {
 }
 
 // ---------- Hedef / sınav / geçmiş dönem ----------
+
+const DAILY_GOAL_OPTS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
+
+// Günlük hedef (seri süresi): ana sayfadaki halkayı ve seriyi belirler.
+function dailyGoalSheet() {
+  openSheet((sheet, close) => {
+    const cur = streakMinutes();
+    const opts = [...new Set([...DAILY_GOAL_OPTS, cur])].sort((a, b) => a - b);
+    let pick = cur;
+    const grid = el('div', { class: 'daily-goal-grid' });
+    const paint = () => { for (const b of grid.children) b.setAttribute('aria-pressed', Number(b.dataset.min) === pick ? 'true' : 'false'); };
+    for (const m of opts) {
+      grid.append(el('button', {
+        type: 'button', 'data-min': m, text: T.formatDuration(m * T.MINUTE),
+        onclick: () => { pick = m; paint(); Sound.play('tap'); },
+      }));
+    }
+    paint();
+    sheet.append(
+      el('h3', { text: 'Günlük hedef' }),
+      el('p', { class: 'muted small', text: 'Her gün en az bu kadar çalışmayı hedefle. Halka bu süreye göre dolar; hedefi tuttuğun günler seriyi sürdürür.' }),
+      grid,
+      el('div', { class: 'actions' },
+        el('button', {
+          type: 'button', class: 'primary-btn', text: 'Kaydet', 'data-daily-goal-save': '',
+          onclick: () => {
+            if (pick !== cur) {
+              M.setStreakMin(state, pick);
+              commit();
+            }
+            close();
+            toast(`Günlük hedef: ${T.formatDuration(pick * T.MINUTE)}.`);
+          },
+        }),
+        el('button', { type: 'button', class: 'ghost-btn', text: 'Vazgeç', onclick: close })));
+  });
+}
 
 function goalSheet(c) {
   openSheet((sheet, close) => {
@@ -1743,8 +1780,9 @@ function bind() {
   $('#streak-min').addEventListener('change', (e) => {
     M.setStreakMin(state, Number(e.target.value));
     commit();
-    toast('Seri süresi güncellendi.');
+    toast(`Günlük hedef: ${T.formatDuration(streakMinutes() * T.MINUTE)}.`);
   });
+  $('#ring-label').addEventListener('click', () => { Sound.play('tap'); dailyGoalSheet(); });
   $('#stats-sem').addEventListener('change', (e) => { statsSem = e.target.value; renderStats(); });
   $('#streak-chip').addEventListener('click', () => { Sound.play('pop'); streakSheet(); });
   $('#import-btn').addEventListener('click', () => $('#import-file').click());
