@@ -13,7 +13,7 @@ import * as Charts from './charts.js';
 import * as Focus from './focus.js';
 import * as Ambient from './ambient.js';
 
-export const APP_VERSION = '1.4.0'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.5.0'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 // Yeni dersler için canlı, birbiriyle uyumlu renkler (beyaz zeminde ≥3:1). Eski renkler aynen korunur.
 const UI_PALETTE = ['#0d9c8b', '#6a58e6', '#e0445a', '#3576dd', '#1d9a52',
@@ -1664,6 +1664,23 @@ function bind() {
   $('#ambient-vol').addEventListener('input', (e) => Ambient.setVolume(Number(e.target.value) / 100));
   Ambient.onChange(paintAmbient);
   paintAmbient();
+  // Tema (Sistem · Açık · Koyu · Cozy): js/theme-boot.js uygular; burada yalnızca seçici boyanır
+  const Theme = window.DZTheme;
+  const paintTheme = () => {
+    const pref = Theme ? Theme.get() : 'system';
+    for (const b of document.querySelectorAll('[data-theme-pick]')) {
+      b.setAttribute('aria-checked', b.dataset.themePick === pref ? 'true' : 'false');
+    }
+  };
+  $('#theme-pick').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme-pick]');
+    if (!b || !Theme || Theme.get() === b.dataset.themePick) return;
+    Sound.play('tap');
+    Theme.set(b.dataset.themePick);
+    paintTheme();
+  });
+  if (Theme) Theme.onChange(paintTheme);
+  paintTheme();
   $('#sound-btn').addEventListener('click', flipSound);
   $('#sound-toggle').addEventListener('click', flipSound);
   paintSound();

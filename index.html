@@ -20,10 +20,20 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preload" href="fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/jakarta-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="js/theme-boot.js"></script>
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
+  <!-- Cozy tema: grafiklerde ve halkada "planlanan/kalan" kısımlar için taramalı (hatch) desenler -->
+  <svg class="svg-defs" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+      <pattern id="hatch-acc" class="hatch acc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect class="hb" width="7" height="7"/><line x1="0" y1="0" x2="0" y2="7"/></pattern>
+      <pattern id="hatch-pen" class="hatch pen" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect class="hb" width="7" height="7"/><line x1="0" y1="0" x2="0" y2="7"/></pattern>
+      <pattern id="hatch-soft" class="hatch soft" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)"><rect class="hb" width="8" height="8"/><line x1="0" y1="0" x2="0" y2="8"/></pattern>
+      <pattern id="hatch-ring" class="hatch ring" patternUnits="userSpaceOnUse" width="9" height="9" patternTransform="rotate(45)"><rect class="hb" width="9" height="9"/><line x1="0" y1="0" x2="0" y2="9"/></pattern>
+    </defs>
+  </svg>
   <div id="update-bar" class="update-bar" hidden>
     <span>Yeni sürüm hazır.</span>
     <button type="button" id="update-btn">Yenile</button>
@@ -156,6 +166,29 @@
     <!-- Ayarlar -->
     <section id="view-settings" class="view" data-view="settings" hidden>
       <header class="top"><h1>Ayarlar</h1></header>
+
+      <h2 class="section-title">Görünüm</h2>
+      <div class="card theme-card">
+        <div class="theme-pick" id="theme-pick" role="radiogroup" aria-label="Tema">
+        <button type="button" class="theme-opt" role="radio" aria-checked="false" data-theme-pick="system">
+          <span class="tp tp-system" aria-hidden="true"><i class="tp-card"><i class="tp-ring"></i><i class="tp-bars"><i></i><i></i></i></i><i class="tp-chips"><i></i><i></i><i></i></i></span>
+          <b>Sistem</b><small>Cihazı izler</small>
+        </button>
+        <button type="button" class="theme-opt" role="radio" aria-checked="false" data-theme-pick="light">
+          <span class="tp tp-light" aria-hidden="true"><i class="tp-card"><i class="tp-ring"></i><i class="tp-bars"><i></i><i></i></i></i><i class="tp-chips"><i></i><i></i><i></i></i></span>
+          <b>Açık</b><small>Sade krem</small>
+        </button>
+        <button type="button" class="theme-opt" role="radio" aria-checked="false" data-theme-pick="dark">
+          <span class="tp tp-dark" aria-hidden="true"><i class="tp-card"><i class="tp-ring"></i><i class="tp-bars"><i></i><i></i></i></i><i class="tp-chips"><i></i><i></i><i></i></i></span>
+          <b>Koyu</b><small>Göz yormaz</small>
+        </button>
+        <button type="button" class="theme-opt" role="radio" aria-checked="false" data-theme-pick="cozy">
+          <span class="tp tp-cozy" aria-hidden="true"><i class="tp-card"><i class="tp-ring"></i><i class="tp-bars"><i></i><i></i></i></i><i class="tp-chips"><i></i><i></i><i></i></i></span>
+          <b>Cozy</b><small>Çizgili, tatlı</small>
+        </button>
+        </div>
+        <p class="muted small theme-note">Tema yalnızca bu cihazda saklanır.</p>
+      </div>
 
       <h2 class="section-title">Dersler</h2>
       <div class="card" id="course-admin"></div>
