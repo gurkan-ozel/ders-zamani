@@ -13,7 +13,7 @@ import * as Charts from './charts.js';
 import * as Focus from './focus.js';
 import * as Ambient from './ambient.js';
 
-export const APP_VERSION = '1.5.2'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.5.3'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 // Yeni dersler için canlı, birbiriyle uyumlu renkler (beyaz zeminde ≥3:1). Eski renkler aynen korunur.
 const UI_PALETTE = ['#0d9c8b', '#6a58e6', '#e0445a', '#3576dd', '#1d9a52',

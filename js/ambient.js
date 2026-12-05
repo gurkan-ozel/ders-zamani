@@ -159,37 +159,81 @@ const SCENES = {
     if (base) { base.offset.value = 0.34; base.connect(wG.gain); }
     keep(hum, hum2, humWob, rumble, water, amp, sweep, base);
   },
-  // Yağmurlu oda: yağmur (pembe gürültü, iki bant) + cızırtı + arada yumuşak akorlar
+  // Yağmurlu oda: kısık, dalgalanan yağmur (sağanak ↔ çisenti) + cama tek tük damlalar + cızırtı
+  // + önde, düzenli çalan yumuşak lofi gitar arpeji (Fmaj7 – Em7 – Dm7 – Cmaj7, ~72 bpm).
   rain(bus, keep, every) {
-    const r1 = loop('pink'); const r1G = gain(0.55);
-    r1.connect(filter('highpass', 380)).connect(filter('lowpass', 5200)).connect(r1G).connect(bus);
-    const r2 = loop('pink', 1.37); const r2G = gain(0.12);
-    r2.connect(filter('bandpass', 2600, 0.6)).connect(r2G).connect(bus);
-    const gust = lfo(0.07, 0.12, r1G.gain);
-    const cr = loop('crackle'); const crG = gain(0.16);
+    // Yağmur yoğunluğu sabit değil: iki yavaş, uyumsuz LFO toplamı 0'a yakın ile ~0.4 arasında gezinir
+    const rainBus = gain(0.2);
+    rainBus.connect(bus);
+    const r1 = loop('pink'); const r1G = gain(1);
+    r1.connect(filter('highpass', 420)).connect(filter('lowpass', 4200)).connect(r1G).connect(rainBus);
+    const r2 = loop('pink', 1.37); const r2G = gain(0.18);
+    r2.connect(filter('bandpass', 2400, 0.6)).connect(r2G).connect(rainBus);
+    const swell1 = lfo(0.029, 0.11, rainBus.gain);
+    const swell2 = lfo(0.071, 0.06, rainBus.gain, 'triangle');
+    const cr = loop('crackle'); const crG = gain(0.09);
     cr.connect(filter('highpass', 1400)).connect(crG).connect(bus);
-    keep(r1, r2, gust, cr);
-    // lofi akorlar: Fmaj7 – Em7 – Dm7 – Cmaj7, her biri ~6 sn, çok kısık ve yumuşak
+    keep(r1, r2, swell1, swell2, cr);
+
+    // Cama vuran tek tük damlalar: kısa, rastgele aralıklı "tık"lar
+    const dropBus = gain(0.12); dropBus.connect(bus);
+    const drop = () => {
+      if (!ctx || Math.random() > 0.35) return;
+      const t = ctx.currentTime + Math.random() * 0.25;
+      const o = ctx.createOscillator(); o.type = 'sine';
+      const f = 1800 + Math.random() * 1600;
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.06);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.25 + Math.random() * 0.35, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      o.connect(g).connect(dropBus);
+      o.start(t); o.stop(t + 0.12);
+    };
+    every(260, drop);
+
+    // Lofi gitar: hızlı atak, doğal sönüm, süzgeci kapanan tel sesi; düzenli sekizlik arpej
     const CH = [[174.61, 220, 261.63, 329.63], [164.81, 196, 246.94, 293.66], [146.83, 174.61, 220, 261.63], [130.81, 164.81, 196, 246.94]];
-    const keys = filter('lowpass', 1100); const kG = gain(0.11);
-    keys.connect(kG).connect(bus);
-    let i = 0;
-    const chord = () => {
+    const gtr = gain(0.34);
+    const warm = filter('lowpass', 2600);
+    gtr.connect(warm).connect(bus);
+    // hafif oda yansıması (kısa gecikme) daha "arkada çalan gitar" hissi verir
+    const dly = ctx.createDelay(1); dly.delayTime.value = 0.23;
+    const fb = gain(0.22); const wet = gain(0.18);
+    warm.connect(dly); dly.connect(fb).connect(dly); dly.connect(wet).connect(bus);
+    const pluck = (f, t, vel) => {
+      const o1 = ctx.createOscillator(); o1.type = 'triangle'; o1.frequency.value = f;
+      const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = f * 2; o2.detune.value = 3;
+      const lp = filter('lowpass', 3200, 0.8);
+      lp.frequency.setValueAtTime(3200, t);
+      lp.frequency.exponentialRampToValueAtTime(700, t + 0.9);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vel, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(vel * 0.35, t + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+      const h = gain(0.28);
+      o1.connect(lp); o2.connect(h).connect(lp); lp.connect(g).connect(gtr);
+      o1.start(t); o2.start(t); o1.stop(t + 2.3); o2.stop(t + 2.3);
+    };
+    const BEAT = 60 / 72;            // saniye
+    const PATTERN = [0, 2, 1, 3, 2, 1, 3, 2]; // sekizlikler: akor tonları sırası
+    let bar = 0;
+    const playBar = () => {
       if (!ctx) return;
-      const t = ctx.currentTime + 0.05;
-      CH[i++ % CH.length].forEach((f, j) => {
-        const o = ctx.createOscillator(); o.type = j ? 'sine' : 'triangle'; o.frequency.value = f;
-        o.detune.value = (j - 1.5) * 4;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, t + j * 0.06);
-        g.gain.exponentialRampToValueAtTime(0.22, t + j * 0.06 + 0.5);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 5.6);
-        o.connect(g).connect(keys);
-        o.start(t + j * 0.06); o.stop(t + 5.8);
+      const notes = CH[bar++ % CH.length];
+      const t0 = ctx.currentTime + 0.06;
+      // bas: ölçü başında kök sesin bir oktav altı
+      pluck(notes[0] / 2, t0, 0.5);
+      PATTERN.forEach((k, n) => {
+        const swing = n % 2 ? 0.035 : 0;          // hafif lofi "swing"
+        const vel = (n % 4 === 0 ? 0.42 : 0.3) * (0.9 + Math.random() * 0.2);
+        pluck(notes[k] * (n >= 4 && k === 3 ? 2 : 1), t0 + n * BEAT / 2 + swing, vel);
       });
     };
-    chord();
-    every(6000, chord);
+    playBar();
+    every(Math.round(BEAT * 4 * 1000), playBar);
   },
   // Kum: ince tane akışı + çok hafif hava
   sand(bus, keep) {
