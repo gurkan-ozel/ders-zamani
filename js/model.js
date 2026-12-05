@@ -19,6 +19,7 @@ export const MAX_MANUAL_MIN = 23 * 60 + 59;
 export const MAX_NAME = 40;
 export const MAX_NOTE = 280;
 export const MAX_GOAL_MIN = 7 * 24 * 60;
+export const MAX_DAILY_GOAL_MIN = 24 * 60;
 export const RATING_KEYS = ['overall', 'boredom', 'productivity'];
 export const MOODS = ['😭', '😕', '😐', '🙂', '🤩'];
 export const DEFAULT_STREAK_MIN = 30;
@@ -151,6 +152,7 @@ export function normalize(raw, now = Date.now()) {
     usedColors++;
     const course = { id, name, color };
     if (isInt(c.goalMin, 1, MAX_GOAL_MIN)) course.goalMin = c.goalMin;
+    if (isInt(c.dailyGoalMin, 1, MAX_DAILY_GOAL_MIN)) course.dailyGoalMin = c.dailyGoalMin;
     courses.push(course);
   }
   const skippedCourses = raw.courses.length - courses.length;
@@ -349,6 +351,15 @@ export function setCourseGoal(state, id, minutes) {
   if (!Number.isInteger(m) || m < 0 || m > MAX_GOAL_MIN) throw new DataError('Geçersiz hedef.');
   if (m === 0) delete c.goalMin;
   else c.goalMin = m;
+}
+
+// Ders bazında günlük hedef (dakika). 0: hedef yok. Seri hedefinden (settings.streakMin) ayrıdır.
+export function setCourseDailyGoal(state, id, minutes) {
+  const c = findCourse(state, id);
+  const m = Number(minutes);
+  if (!Number.isInteger(m) || m < 0 || m > MAX_DAILY_GOAL_MIN) throw new DataError('Geçersiz hedef.');
+  if (m === 0) delete c.dailyGoalMin;
+  else c.dailyGoalMin = m;
 }
 
 export function findCourse(state, id) {
