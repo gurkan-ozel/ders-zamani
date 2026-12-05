@@ -911,6 +911,20 @@ input::-webkit-date-and-time-value { text-align: left; }
 @keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .scn .glow { animation: lampGlow 5s ease-in-out infinite; }
 @keyframes lampGlow { 50% { opacity: .72; } }
+/* gün döngüsü: --night 0 (gündüz) → 1 (gece), skyAt() ile dakikada bir */
+.scn-rain .room-dim { opacity: calc(var(--night, 0) * .42); pointer-events: none; }
+:where(:root[data-theme="dark"]) .scn-rain .room-dim { opacity: calc(var(--night, 0) * .3); }
+.scn-rain .sun-g, .scn-rain .moon-g { transition: transform 1.2s var(--soft), opacity .8s; }
+.scn-rain .night-sky, .scn-rain .dusk-sky, .scn-rain .stars { transition: opacity 1.2s; }
+.scn-rain .glow, .scn-rain .lamp-pool { transition: opacity .9s; }
+.scn-rain .glow:not(.on) { opacity: 0; animation: none; }
+.scn-rain .lamp-pool { opacity: 0; mix-blend-mode: screen; pointer-events: none; }
+.scn-rain .lamp-pool.on { opacity: 1; }
+.scn .halo { opacity: 0; transition: opacity 1s; }
+.scn.night .halo { animation: halo 2.8s ease-in-out infinite; }
+@keyframes halo { 0%, 100% { opacity: .34; } 50% { opacity: .1; } }
+.scn.night .bulb { filter: brightness(1.15); }
+.scn .star.tw2 { animation: tw 3.2s ease-in-out infinite; }
 .scn .steam { opacity: 0; animation: steam 4.2s ease-out infinite; }
 .scn .steam.b { animation-delay: -1.4s; } .scn .steam.c { animation-delay: -2.8s; }
 @keyframes steam { 0% { transform: translateY(8px) scaleX(.8); opacity: 0; } 30% { opacity: .75; } 100% { transform: translateY(-26px) scaleX(1.25); opacity: 0; } }

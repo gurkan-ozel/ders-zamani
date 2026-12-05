@@ -1,7 +1,7 @@
 // Veri modeli, doğrulama, eski yedeklerin taşınması ve localStorage kaydı.
 // Arayüzden bağımsızdır; DOM'a dokunmaz.
 
-import { parseISODate, toISODate, parseHHMM, startOfDay, addDays, MINUTE } from './time.js';
+import { parseISODate, toISODate, parseHHMM, startOfDay, addDays, MINUTE, DAY_START_H } from './time.js';
 
 export const SCHEMA_VERSION = 2;
 export const STORAGE_KEY = 'dersZamani.v2';
@@ -436,6 +436,8 @@ function manualTiming(input, now) {
     const mins = parseHHMM(input.startTime);
     if (mins == null) throw new DataError('Başlangıç saati geçersiz.');
     const d = new Date(day);
+    // 00:00–02:59 seçilen çalışma gününün gecesidir: takvimde ertesi gün
+    if (mins < DAY_START_H * 60) d.setDate(d.getDate() + 1);
     d.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
     start = d.getTime();
   } else if (day === startOfDay(now)) {

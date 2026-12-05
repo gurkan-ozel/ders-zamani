@@ -7,6 +7,7 @@ import * as I from '../js/insights.js';
 import { merge3 } from '../js/merge.js';
 
 const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
+const day = (y, mo, d) => at(y, mo, d, 3); // çalışma günü 03:00'te başlar
 const NOW = at(2026, 11, 10, 15, 0); // Salı
 const add = (s, date, h, m = 0, startTime = '10:00', extra = {}) =>
   M.addManual(s, { courseId: 'psyc100', date, startTime, hours: h, minutes: m, ...extra }, NOW);
@@ -94,17 +95,18 @@ test('seri: haftada 1 dinlenme günü bozmaz, ikincisi bozar; bugün eksikse boz
   assert.equal(I.streak(s2.sessions, at(2026, 11, 8, 20), 30).current, 4);
 });
 
-test('günlük toplamlar gece yarısını böler; trend 12 hafta döner', () => {
+test('günlük toplamlar 03:00 gün sınırında bölünür; trend 12 hafta döner', () => {
   const s = M.defaultState(NOW);
-  add(s, '2026-11-08', 2, 0, '23:00');
+  add(s, '2026-11-08', 2, 0, '23:00'); // 23:00–01:00: tamamı pazar
+  add(s, '2026-11-08', 2, 0, '02:00'); // pazar gecesi 02:00–04:00: 1 sa pazar, 1 sa pazartesi
   const days = I.dailyTotals(s.sessions, at(2026, 11, 1), at(2026, 11, 11));
-  assert.equal(days.get(at(2026, 11, 8)), 3600e3);
-  assert.equal(days.get(at(2026, 11, 9)), 3600e3);
+  assert.equal(days.get(day(2026, 11, 8)), 3 * 3600e3);
+  assert.equal(days.get(day(2026, 11, 9)), 3600e3);
   const tr = I.weeklyTrend(s.sessions, NOW, 12);
   assert.equal(tr.length, 12);
   assert.equal(tr[11].start, T.startOfWeek(NOW));
   assert.equal(tr[11].total, 3600e3); // pazartesi kısmı
-  assert.equal(tr[10].total, 3600e3); // pazar kısmı
+  assert.equal(tr[10].total, 3 * 3600e3); // pazar kısmı
 });
 
 test('değerlendirme ortalamaları ve CSV (formül koruması, noktalı virgül)', () => {
