@@ -18,6 +18,9 @@ Analitik veya takip kodu yoktur.
 | `js/app.js` | Arayüz (yalnızca `textContent` ile yazar, `innerHTML` yok) |
 | `js/celebrate.js` | Kutlama tetikleyicileri (seri, haftalık hedef); atılanlar eşitlenmeyen `dersZamani.kutlamalar` anahtarında |
 | `js/fx.js`, `js/sound.js` | Alev maskotu, konfeti, sayı animasyonları; Web Audio ile sentezlenen sesler (`dersZamani.ses`) |
+| `js/charts-data.js`, `js/charts.js` | İstatistik grafikleri: saf veri hesapları (birikim, tempo, tahmin, haftalık yığın, sınav haftaları) ve düz SVG çizimi |
+| `js/scenes.js`, `js/focus.js` | Odak modu: çamaşır makinesi / yağmurlu oda / kum kavanozu sahneleri, kart içi görünüm seçici ve tam ekran mod (`dersZamani.odak`) |
+| `js/ambient.js` | Odak modu ortam sesleri (Web Audio, dosya yok); varsayılan kapalı, tercih `dersZamani.ortam` |
 | `fonts/` | Nunito, Plus Jakarta Sans, DM Mono (woff2, latin + latin-ext; SIL OFL 1.1, lisanslar `fonts/OFL-*.txt`) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA: çevrimdışı açılış, ana ekran ikonu |
 | `tests/` | Birim ve tarayıcı testleri (uygulamanın çalışması için gerekmez) |

@@ -1,7 +1,7 @@
 // Ders Zamanı service worker — çevrimdışı açılış ve sürümlü önbellek.
 // Yeni sürüm yayımlarken VERSION'ı artırın (js/app.js içindeki APP_VERSION ile aynı).
 // Değişen VERSION yeni bir önbellek adı üretir; etkinleşince eski önbellekler silinir.
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CACHE = `ders-zamani-${VERSION}`;
 const ASSETS = [
   './',
@@ -16,6 +16,11 @@ const ASSETS = [
   './js/celebrate.js',
   './js/sound.js',
   './js/fx.js',
+  './js/charts-data.js',
+  './js/charts.js',
+  './js/scenes.js',
+  './js/focus.js',
+  './js/ambient.js',
   './js/firebase-config.js',
   './manifest.webmanifest',
   './icons/icon.svg',
