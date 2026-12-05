@@ -49,7 +49,12 @@
       <div class="card timer-card" id="timer-card">
         <div class="course-picker" id="course-picker" role="radiogroup" aria-label="Ders"></div>
         <select id="timer-course" class="select sr-only" aria-hidden="true" tabindex="-1"></select>
+        <div class="view-tools" id="view-tools" hidden>
+          <div class="view-pick" id="view-pick" role="radiogroup" aria-label="Görünüm"></div>
+          <button type="button" class="focus-open" id="focus-open" aria-label="Odak modu (tam ekran)"><span>Odak</span></button>
+        </div>
         <div class="ring-wrap" id="ring-wrap">
+          <div class="scene-box" id="scene-box"></div>
           <span class="ring-glow" aria-hidden="true"></span>
           <svg class="ring" viewBox="0 0 240 240" aria-hidden="true" focusable="false">
             <circle class="ring-track" cx="120" cy="120" r="104"/>
@@ -102,10 +107,17 @@
         <button type="button" role="tab" data-period="month">Ay</button>
         <button type="button" role="tab" data-period="semester">Dönem</button>
       </div>
-      <div class="card">
+      <div class="card chart-card" id="period-card">
         <select id="stats-sem" class="select stats-sem" aria-label="Dönem" hidden></select>
-        <p class="muted small" id="period-range"></p>
-        <div id="period-bars" class="bars"></div>
+        <div id="period-chart"></div>
+      </div>
+      <div class="card chart-card" id="period-extra" hidden></div>
+      <div class="card" id="share-card">
+        <div class="ctitle"><b>Ders dağılımı</b><span id="share-range"></span></div>
+        <div class="share">
+          <div class="share-donut" id="share-donut" hidden></div>
+          <div id="period-bars" class="bars"></div>
+        </div>
       </div>
 
       <div class="card" id="reflect-card">
@@ -182,6 +194,15 @@
           <div><b>Sesler</b><small class="muted">Başlat, bitir ve kutlamalarda kısa, kısık sesler. Telefon sessizdeyse çalmaz.</small></div>
           <button type="button" class="tgl" id="sound-toggle" role="switch" aria-checked="true" aria-label="Sesler"></button>
         </div>
+        <div class="switch-row amb-row">
+          <div><b>Odak modu ortam sesi</b><small class="muted">Çamaşırhane uğultusu, yağmur ve lofi, kum tıkırtısı. Yalnızca tam ekran odak modunda ve kronometre çalışırken çalar.</small></div>
+          <button type="button" class="tgl" id="ambient-toggle" role="switch" aria-checked="false" aria-label="Odak modu ortam sesi"></button>
+        </div>
+        <label class="vol-row" id="ambient-vol-row">
+          <span>Ortam sesi seviyesi</span>
+          <input type="range" id="ambient-vol" min="0" max="100" step="1" aria-label="Ortam sesi seviyesi">
+          <output id="ambient-vol-out" for="ambient-vol"></output>
+        </label>
       </div>
 
       <h2 class="section-title">Senkronizasyon</h2>
