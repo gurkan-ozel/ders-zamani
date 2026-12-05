@@ -5,6 +5,7 @@ import * as T from '../js/time.js';
 import * as D from '../js/charts-data.js';
 
 const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
+const day = (y, mo, d) => at(y, mo, d, 3); // çalışma günü 03:00'te başlar
 const MIN = T.MINUTE, H = T.HOUR;
 const sess = (courseId, start, mins) => ({ courseId, segments: [{ start, end: start + mins * MIN }] });
 const NOW = at(2026, 12, 4, 16, 27); // Cuma
@@ -54,7 +55,7 @@ test('weekStacks: pazartesi başlar, ders yığınları, bugün ve gelecek işar
   const list = [sess('a', at(2026, 11, 30, 10), 60), sess('b', at(2026, 11, 30, 12), 30), sess('a', at(2026, 12, 4, 9), 45), sess('a', at(2026, 11, 29, 9), 45)];
   const w = D.weekStacks(list, NOW);
   assert.equal(w.length, 7);
-  assert.equal(w[0].day, at(2026, 11, 30));
+  assert.equal(w[0].day, day(2026, 11, 30));
   assert.equal(w[0].total, 90 * MIN);
   assert.equal(w[0].totals.get('b'), 30 * MIN);
   assert.equal(w[4].today, true);
@@ -80,7 +81,7 @@ test('monthDaily + monthSummary: gün sayısı, aktif gün, en iyi gün, tempo',
   assert.equal(s.total, 180 * MIN); // gelecekteki 20 Aralık sayılmaz
   assert.deepEqual(s.cum.map((v) => v / MIN), [60, 60, 180, 180]);
   assert.equal(s.activeDays, 2);
-  assert.equal(s.best.day, at(2026, 12, 3));
+  assert.equal(s.best.day, day(2026, 12, 3));
   assert.equal(s.target, 31 * 30 * MIN);
   assert.equal(s.paceNow, 4 * 30 * MIN);
   assert.equal(s.diff, 60 * MIN);
@@ -124,8 +125,8 @@ test('examBands: aralıktaki sınavlar haftalara toplanır, ardışık haftalar 
   ];
   const b = D.examBands(exams, range);
   assert.equal(b.length, 2);
-  assert.equal(b[0].start, at(2026, 11, 2));
-  assert.equal(b[0].end, at(2026, 11, 16));
+  assert.equal(b[0].start, day(2026, 11, 2));
+  assert.equal(b[0].end, day(2026, 11, 16));
   assert.equal(b[0].count, 2);
   assert.deepEqual(b[0].titles, ['Vize']);
   assert.equal(b[1].count, 1);

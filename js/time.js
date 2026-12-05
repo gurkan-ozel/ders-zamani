@@ -1,13 +1,17 @@
 // Zaman hesapları — arayüzden bağımsız, saf fonksiyonlar.
 // Tüm hesaplar milisaniye cinsinden zaman damgaları (Date.now()) üzerinden yapılır.
 // Gün/hafta/ay sınırları cihazın yerel saat dilimine göre hesaplanır (yaz saati dahil).
+// 1.5.4: "çalışma günü" gece yarısı değil 03:00'te başlar; 00:00–02:59 arası bir önceki güne sayılır
+// (gece geç saate kadar çalışma tek güne yazılsın). Kayıtlar zaman damgası olarak durduğu için veri değişmez.
 
 export const MINUTE = 60 * 1000;
 export const HOUR = 60 * MINUTE;
+export const DAY_START_H = 3;
 
 export function startOfDay(t) {
   const d = new Date(t);
-  d.setHours(0, 0, 0, 0);
+  if (d.getHours() < DAY_START_H) d.setDate(d.getDate() - 1);
+  d.setHours(DAY_START_H, 0, 0, 0);
   return d.getTime();
 }
 
@@ -39,7 +43,7 @@ export function addMonths(t, n) {
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-// "2026-11-10" -> yerel gece yarısı zaman damgası; geçersizse null.
+// "2026-11-10" -> o çalışma gününün başlangıcı (yerel 03:00); geçersizse null.
 export function parseISODate(s) {
   if (typeof s !== 'string') return null;
   const m = ISO_DATE.exec(s);
@@ -47,11 +51,13 @@ export function parseISODate(s) {
   const y = +m[1], mo = +m[2], da = +m[3];
   const d = new Date(y, mo - 1, da);
   if (d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== da) return null;
+  d.setHours(DAY_START_H, 0, 0, 0);
   return d.getTime();
 }
 
+// Zaman damgasının ait olduğu çalışma günü (01:30 → bir önceki tarih).
 export function toISODate(t) {
-  const d = new Date(t);
+  const d = new Date(startOfDay(t));
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
@@ -167,23 +173,23 @@ const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz',
 const GUNLER = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 
 export function formatDateLong(t) {
-  const d = new Date(t);
+  const d = new Date(startOfDay(t));
   return `${d.getDate()} ${AYLAR[d.getMonth()]} ${d.getFullYear()}, ${GUNLER[d.getDay()]}`;
 }
 
 export function formatDayMonth(t) {
-  const d = new Date(t);
+  const d = new Date(startOfDay(t));
   return `${d.getDate()} ${AYLAR[d.getMonth()]}`;
 }
 
 export function formatMonthYear(t) {
-  const d = new Date(t);
+  const d = new Date(startOfDay(t));
   return `${AYLAR[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 export function formatRangeShort(range) {
-  const a = new Date(range.start);
-  const b = new Date(range.end - 1);
+  const a = new Date(startOfDay(range.start));
+  const b = new Date(startOfDay(range.end - 1));
   if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) {
     if (a.getDate() === b.getDate()) return formatDayMonth(range.start);
     return `${a.getDate()}–${b.getDate()} ${AYLAR[a.getMonth()]}`;

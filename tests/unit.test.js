@@ -7,6 +7,7 @@ import * as M from '../js/model.js';
 import * as T from '../js/time.js';
 
 const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
+const day = (y, mo, d) => at(y, mo, d, 3); // çalışma günü 03:00'te başlar
 const NOW = at(2026, 11, 10, 15, 0); // 10 Kasım 2026 Salı 15:00
 const sum = (map) => [...map.values()].reduce((a, b) => a + b, 0);
 const total = (state, kind, now = NOW) => sum(T.totalsByCourse(state.sessions, T.rangeFor(kind, now, state.semester)));
@@ -23,13 +24,13 @@ test('2 saatlik manuel PSYC 100 kaydı hafta/ay/dönem toplamlarına yansır', (
 test('manuel kayıt: 2 saat 15 dakika, geçmiş tarih, tamamı o güne yazılır', () => {
   const s = M.defaultState(NOW);
   M.addManual(s, { courseId: 'psyc100', date: '2026-11-03', hours: 2, minutes: 15 }, NOW);
-  const day = { start: at(2026, 11, 3), end: at(2026, 11, 4) };
-  assert.equal(T.segmentsInRange(s.sessions[0].segments, day), 135 * T.MINUTE);
+  const d3 = { start: day(2026, 11, 3), end: day(2026, 11, 4) };
+  assert.equal(T.segmentsInRange(s.sessions[0].segments, d3), 135 * T.MINUTE);
   assert.equal(total(s, 'week'), 0); // geçen hafta
   assert.equal(total(s, 'month'), 135 * T.MINUTE);
   // 23 sa 59 dk bile günün içinde kalır
   M.addManual(s, { courseId: 'psyc100', date: '2026-11-01', hours: 23, minutes: 59 }, NOW);
-  const d1 = { start: at(2026, 11, 1), end: at(2026, 11, 2) };
+  const d1 = { start: day(2026, 11, 1), end: day(2026, 11, 2) };
   assert.equal(T.segmentsInRange(s.sessions[0].segments, d1), (23 * 60 + 59) * T.MINUTE);
 });
 
@@ -71,34 +72,54 @@ test('tek aktif kronometre', () => {
   assert.throws(() => M.startTimer(s, 'psyc100', NOW + 1), /Zaten/);
 });
 
-test('gece yarısını aşan oturum günlere/aylara bölünür', () => {
+test('gün 03:00\'te biter: gece yarısını aşan çalışma aynı güne, 03:00\'ü aşan bölünür', () => {
   const s = M.defaultState(NOW);
-  // 31 Ekim 23:00 → 1 Kasım 01:30 (ay ve gün sınırı)
+  // 31 Ekim 23:00 → 1 Kasım 01:30: tamamı 31 Ekim'e (ve Ekim ayına) yazılır
   M.startTimer(s, 'psyc100', at(2026, 10, 31, 23, 0));
   M.finishTimer(s, at(2026, 11, 1, 1, 30));
-  const oct31 = { start: at(2026, 10, 31), end: at(2026, 11, 1) };
-  const nov1 = { start: at(2026, 11, 1), end: at(2026, 11, 2) };
-  assert.equal(T.segmentsInRange(s.sessions[0].segments, oct31), 60 * T.MINUTE);
-  assert.equal(T.segmentsInRange(s.sessions[0].segments, nov1), 90 * T.MINUTE);
-  assert.equal(total(s, 'month', NOW), 90 * T.MINUTE); // Kasım'a sadece 90 dk
-  assert.equal(total(s, 'month', at(2026, 10, 15)), 60 * T.MINUTE);
-  // Pazar → pazartesi geçişi hafta sınırında bölünür (8 Kasım Pazar 23:30 → 9 Kasım 00:30)
+  const oct31 = { start: day(2026, 10, 31), end: day(2026, 11, 1) };
+  assert.equal(T.segmentsInRange(s.sessions[0].segments, oct31), 150 * T.MINUTE);
+  assert.equal(total(s, 'month', NOW), 0);
+  assert.equal(total(s, 'month', at(2026, 10, 15)), 150 * T.MINUTE);
+  assert.equal(T.startOfDay(at(2026, 11, 1, 1, 30)), day(2026, 10, 31));
+  assert.equal(T.toISODate(at(2026, 11, 1, 2, 59)), '2026-10-31');
+  assert.equal(T.toISODate(at(2026, 11, 1, 3, 0)), '2026-11-01');
+  // 1 Kasım 02:00 → 04:30: 03:00 sınırında bölünür (ay sınırı da)
+  const b = M.defaultState(NOW);
+  M.startTimer(b, 'psyc100', at(2026, 11, 1, 2, 0));
+  M.finishTimer(b, at(2026, 11, 1, 4, 30));
+  assert.equal(T.segmentsInRange(b.sessions[0].segments, oct31), 60 * T.MINUTE);
+  assert.equal(total(b, 'month', NOW), 90 * T.MINUTE);
+  // Pazar gecesi 01:00 hâlâ geçen hafta; pazartesi 02:30 → 03:30 hafta sınırında bölünür
   const w = M.defaultState(NOW);
-  M.startTimer(w, 'psyc100', at(2026, 11, 8, 23, 30));
-  M.finishTimer(w, at(2026, 11, 9, 0, 30));
+  M.startTimer(w, 'psyc100', at(2026, 11, 9, 0, 30));
+  M.finishTimer(w, at(2026, 11, 9, 1, 30));
+  assert.equal(total(w, 'week'), 0);
+  M.startTimer(w, 'psyc100', at(2026, 11, 9, 2, 30));
+  M.finishTimer(w, at(2026, 11, 9, 3, 30));
   assert.equal(total(w, 'week'), 30 * T.MINUTE);
+});
+
+test('manuel kayıt: 00:00–02:59 başlangıç seçilen günün gecesine yazılır', () => {
+  const s = M.defaultState(NOW);
+  M.addManual(s, { courseId: 'psyc100', date: '2026-11-05', startTime: '01:15', hours: 1, minutes: 0 }, NOW);
+  const g = s.sessions[0].segments[0];
+  assert.equal(g.start, at(2026, 11, 6, 1, 15));
+  assert.equal(T.toISODate(g.start), '2026-11-05');
+  assert.equal(T.segmentsInRange(s.sessions[0].segments, { start: day(2026, 11, 5), end: day(2026, 11, 6) }), 60 * T.MINUTE);
 });
 
 test('hafta pazartesi başlar, dönem bitiş günü dahil, aralık dışı sayılmaz', () => {
   const wk = T.rangeFor('week', NOW);
   assert.equal(new Date(wk.start).getDay(), 1);
-  assert.equal(wk.start, at(2026, 11, 9));
-  assert.equal(T.rangeFor('week', at(2026, 11, 15, 22)).start, at(2026, 11, 9)); // pazar → aynı hafta
+  assert.equal(wk.start, day(2026, 11, 9));
+  assert.equal(T.rangeFor('week', at(2026, 11, 15, 22)).start, day(2026, 11, 9));
+  assert.equal(T.rangeFor('week', at(2026, 11, 16, 2)).start, day(2026, 11, 9)); // pazartesi 02:00 hâlâ pazar gecesi // pazar → aynı hafta
   const s = M.defaultState(NOW);
   M.setSemester(s, '2026-09-01', '2027-01-31');
   const sem = T.rangeFor('semester', NOW, s.semester);
-  assert.equal(sem.start, at(2026, 9, 1));
-  assert.equal(sem.end, at(2027, 2, 1));
+  assert.equal(sem.start, day(2026, 9, 1));
+  assert.equal(sem.end, day(2027, 2, 1));
   M.addManual(s, { courseId: 'psyc100', date: '2026-08-31', hours: 1, minutes: 0 }, NOW);
   assert.equal(total(s, 'semester'), 0);
   assert.throws(() => M.setSemester(s, '2027-01-01', '2026-01-01'), /önce/);
@@ -173,8 +194,8 @@ test('dışa aktar → içe aktar aynı veriyi verir', () => {
   const back = M.parseBackupText(text, NOW);
   assert.deepEqual(back.warnings, []);
   assert.deepEqual(back.state, JSON.parse(JSON.stringify(s)));
-  // gece yarısını geçen manuel kayıt (23:30 + 1 sa) iki güne bölünür
-  assert.equal(T.segmentsInRange(back.state.sessions[0].segments, T.rangeFor('today', at(2026, 11, 9, 12))), 30 * T.MINUTE);
+  // gece yarısını geçen manuel kayıt (23:30 + 1 sa) 03:00'ten önce bittiği için tamamı o güne yazılır
+  assert.equal(T.segmentsInRange(back.state.sessions[0].segments, T.rangeFor('today', at(2026, 11, 9, 12))), 60 * T.MINUTE);
 });
 
 test('localStorage yükleme: bozuk kayıt üzerine yazılmadan saklanır', () => {

@@ -269,8 +269,8 @@ const MIN = 60000;
     assert.equal(await text(page, '.top h1'), 'Ders Zamanı');
     assert.ok(await page.locator('.course-card').count() >= 2);
     const caches = await page.evaluate(() => caches.keys());
-    assert.deepEqual(caches, ['ders-zamani-1.5.3']);
-    ok('Çevrimdışı açılış (service worker, önbellek ders-zamani-1.5.3)');
+    assert.deepEqual(caches, ['ders-zamani-1.5.4']);
+    ok('Çevrimdışı açılış (service worker, önbellek ders-zamani-1.5.4)');
     await ctx.close();
   }
 

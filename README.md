@@ -10,7 +10,7 @@ Analitik veya takip kodu yoktur.
 | Dosya | İçerik |
 |---|---|
 | `index.html`, `styles.css` | Arayüz iskeleti ve görünüm |
-| `js/time.js` | Zaman hesapları: gün/hafta (pazartesi)/ay/dönem aralıkları, gece yarısı bölme, biçimlendirme |
+| `js/time.js` | Zaman hesapları: gün/hafta (pazartesi)/ay/dönem aralıkları, gün 03:00'te başlar (gece 00–03 önceki güne sayılır), gün sınırında bölme, biçimlendirme |
 | `js/model.js` | Veri modeli, doğrulama, eski yedek uyumluluğu, localStorage |
 | `js/insights.js` | Seri, haftalık trend, ısı haritası, sınav geri sayımı, dönem karşılaştırması, değerlendirme ortalamaları, CSV |
 | `js/merge.js` | Senkron için üç yönlü birleştirme (iki cihazda eklenenler birleşir, silinen silinmiş kalır) |

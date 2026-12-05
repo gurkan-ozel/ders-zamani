@@ -105,7 +105,8 @@ const ctitle = (title, sub) => el('div', { class: 'ctitle' }, el('b', { text: ti
 function today(box, extra, o) {
   const day = T.startOfDay(o.now);
   const segs = D.daySegments(o.sessions, day);
-  const x0h = Math.min(7, segs.length ? new Date(segs[0].start).getHours() : 7);
+  // x0h: gün başından (03:00) itibaren saat; eksen etiketleri gerçek saati gösterir
+  const x0h = Math.min(4, segs.length ? Math.floor((segs[0].start - day) / T.HOUR) : 4);
   const from = day + x0h * T.HOUR, to = T.addDays(day, 1);
   const { points, total } = D.dayCumulative(segs.map((g) => ({ ...g, start: Math.max(g.start, from) })), from, Math.min(o.now, to));
   const eta = D.goalEta(total, o.goal, o.now, o.running);
@@ -165,7 +166,8 @@ function today(box, extra, o) {
       el('b', { text: o.nameOf(g.courseId) }), el('div', { class: 'num', text: `${hhmm(g.start)}–${hhmm(g.end)} · ${fmt(g.end - g.start)}` })]);
   });
   for (let h = Math.ceil(x0h / 3) * 3; h < 24; h += 3) {
-    s('text', { cls: 'ax', x: sx(day + h * T.HOUR), y: H - 6, 'text-anchor': 'middle' }, root, `${String(h).padStart(2, '0')}:00`);
+    const hh = (h + T.DAY_START_H) % 24;
+    s('text', { cls: 'ax', x: sx(day + h * T.HOUR), y: H - 6, 'text-anchor': 'middle' }, root, `${String(hh).padStart(2, '0')}:00`);
   }
   // oturum listesi
   const list = o.todaySessions;
