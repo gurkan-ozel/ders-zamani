@@ -5,6 +5,7 @@
 // Anahtarlar:
 //   streak:<bugünISO>                 bugünün seri hedefi tutturuldu
 //   goal:<dersId>:<haftaBaşıISO>      dersin haftalık hedefi tutturuldu
+//   daily:<dersId>:<bugünISO>         dersin günlük hedefi tutturuldu
 
 import * as T from './time.js';
 import { streak } from './insights.js';
@@ -13,9 +14,14 @@ import { DEFAULT_STREAK_MIN } from './model.js';
 export const FIRED_KEY = 'dersZamani.kutlamalar';
 export const MILESTONES = [3, 7, 14, 30, 50, 100];
 export const KEEP_DAYS = 21;
+const ORDER = { streak: 0, goal: 1, daily: 2 };
 
 export function streakKey(now) {
   return `streak:${T.toISODate(now)}`;
+}
+
+export function dailyKey(courseId, now) {
+  return `daily:${courseId}:${T.toISODate(now)}`;
 }
 
 export function goalKey(courseId, now) {
@@ -47,6 +53,14 @@ export function earned(state, now) {
       out.push({ key: goalKey(c.id, now), type: 'goal', courseId: c.id, goalMin: c.goalMin, total: ms });
     }
   }
+  const today = T.totalsByCourse(state.sessions, T.rangeFor('today', now));
+  for (const c of state.courses) {
+    if (!c.dailyGoalMin) continue;
+    const ms = today.get(c.id) || 0;
+    if (ms >= c.dailyGoalMin * T.MINUTE) {
+      out.push({ key: dailyKey(c.id, now), type: 'daily', courseId: c.id, goalMin: c.dailyGoalMin, total: ms });
+    }
+  }
   return out;
 }
 
@@ -54,7 +68,7 @@ export function earned(state, now) {
 export function pending(list, fired) {
   const set = fired instanceof Set ? fired : new Set(fired || []);
   return list.filter((x) => !set.has(x.key))
-    .sort((a, b) => (a.type === b.type ? 0 : a.type === 'streak' ? -1 : 1));
+    .sort((a, b) => ORDER[a.type] - ORDER[b.type]);
 }
 
 // Anahtardaki tarih (seri: gün, hedef: hafta başı).

@@ -1488,3 +1488,9 @@ svg.chart.anim .arc { animation: fadeIn .5s ease both; animation-delay: calc(var
 [data-theme="cozy"] .f-tie { box-shadow: inset 0 0 0 1.5px var(--tint-1-edge); background: var(--tint-1); }
 [data-theme="cozy"] .f-tie.done { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--good) 35%, transparent); }
 [data-theme="cozy"] input[type="range"]::-webkit-slider-runnable-track { background: var(--hatch), var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* ---- Ders bazında günlük hedef (1.5.1) ---- */
+.cc-goal + .cc-goal { margin-top: 2px; }
+.goal-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; color: var(--fg); cursor: pointer; }
+.goal-toggle input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.sheet .stepper select:disabled { opacity: .45; }

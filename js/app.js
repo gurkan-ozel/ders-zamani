@@ -13,7 +13,7 @@ import * as Charts from './charts.js';
 import * as Focus from './focus.js';
 import * as Ambient from './ambient.js';
 
-export const APP_VERSION = '1.5.0'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.5.1'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 // Yeni dersler için canlı, birbiriyle uyumlu renkler (beyaz zeminde ≥3:1). Eski renkler aynen korunur.
 const UI_PALETTE = ['#0d9c8b', '#6a58e6', '#e0445a', '#3576dd', '#1d9a52',
@@ -353,19 +353,23 @@ function renderHomeNumbers() {
   el('span', { class: 'cc-name', text: c.name }),
   el('span', { class: 'cc-line' }, 'Bugün', el('b', { text: T.formatDuration(todayTotals.get(c.id) || 0) })),
   el('span', { class: 'cc-line' }, 'Bu hafta', el('b', { text: T.formatDuration(weekTotals.get(c.id) || 0) })),
-  c.goalMin ? goalProgress(weekTotals.get(c.id) || 0, c.goalMin) : null)));
+  c.dailyGoalMin ? goalProgress(todayTotals.get(c.id) || 0, c.dailyGoalMin, 'Bugün') : null,
+  c.goalMin ? goalProgress(weekTotals.get(c.id) || 0, c.goalMin, 'Hafta') : null)));
 
   renderStreak(t, all);
   renderExamCard(t, weekTotals);
 }
 
-function goalProgress(ms, goalMin) {
+function goalProgress(ms, goalMin, label) {
   const goal = goalMin * T.MINUTE;
   const pct = Math.min(100, Math.round((ms / goal) * 100));
   const done = ms >= goal;
-  return el('span', { class: 'cc-goal' + (done ? ' done' : ''), 'data-goal': '' },
+  const daily = label === 'Bugün';
+  return el('span', { class: 'cc-goal' + (done ? ' done' : '') + (daily ? ' daily' : ''), [daily ? 'data-daily-goal' : 'data-goal']: '' },
     el('span', { class: 'cc-goal-track' }, el('span', { class: 'cc-goal-fill', style: { width: `${pct}%` } })),
-    el('span', { class: 'cc-goal-text', text: done ? `🎯 Hedef tamam · ${T.formatDuration(goal)}` : `Hedef %${pct} · ${T.formatDuration(goal)}` }));
+    el('span', { class: 'cc-goal-text', text: done
+      ? `🎯 ${label} tamam · ${T.formatDuration(goal)}`
+      : `${label} %${pct} · ${T.formatDuration(ms)} / ${T.formatDuration(goal)}` }));
 }
 
 // Seri düğmesi: alev (sönük/yanan) + sayı. Yapı bir kez kurulur, her saniye yalnızca güncellenir.
@@ -749,9 +753,11 @@ function renderSettings() {
       }),
       input,
       el('button', {
-        type: 'button', class: 'goal-btn' + (c.goalMin ? ' set' : ''), 'data-goal-btn': c.id,
+        type: 'button', class: 'goal-btn' + (c.goalMin || c.dailyGoalMin ? ' set' : ''), 'data-goal-btn': c.id,
         'aria-label': `${c.name} haftalık hedef`,
-        text: c.goalMin ? `🎯 ${T.formatDuration(c.goalMin * T.MINUTE)}` : '🎯 Hedef',
+        text: c.goalMin || c.dailyGoalMin
+          ? `🎯 ${[c.dailyGoalMin ? `${T.formatDuration(c.dailyGoalMin * T.MINUTE)}/gün` : '', c.goalMin ? `${T.formatDuration(c.goalMin * T.MINUTE)}/hf` : ''].filter(Boolean).join(' · ')}`
+          : '🎯 Hedef',
         onclick: () => goalSheet(c),
       }),
       el('button', {
@@ -1170,39 +1176,56 @@ function manualSheet() {
 
 function goalSheet(c) {
   openSheet((sheet, close) => {
-    const cur = c.goalMin || 0;
-    const hours = el('select', { class: 'select', id: 'g-hours', 'aria-label': 'Saat' },
-      Array.from({ length: 61 }, (_, i) => el('option', { value: i, text: `${i} saat` })));
-    hours.value = String(Math.min(60, Math.floor(cur / 60)) || (cur ? 0 : 5));
-    const mins = el('select', { class: 'select', id: 'g-mins', 'aria-label': 'Dakika' },
-      [0, 15, 30, 45].map((m) => el('option', { value: m, text: `${m} dakika` })));
-    mins.value = String([0, 15, 30, 45].includes(cur % 60) ? cur % 60 : 0);
+    const durSelects = (id, cur, maxH, fallbackH) => {
+      const hours = el('select', { class: 'select', id: `${id}-hours`, 'aria-label': 'Saat' },
+        Array.from({ length: maxH + 1 }, (_, i) => el('option', { value: i, text: `${i} saat` })));
+      hours.value = String(cur ? Math.min(maxH, Math.floor(cur / 60)) : fallbackH);
+      const mins = el('select', { class: 'select', id: `${id}-mins`, 'aria-label': 'Dakika' },
+        [0, 15, 30, 45].map((m) => el('option', { value: m, text: `${m} dakika` })));
+      mins.value = String(cur && [0, 15, 30, 45].includes(cur % 60) ? cur % 60 : (cur ? 0 : (fallbackH ? 0 : 45)));
+      return { hours, mins, value: () => Number(hours.value) * 60 + Number(mins.value) };
+    };
+    const daily = durSelects('gd', c.dailyGoalMin || 0, 12, 0);
+    const weekly = durSelects('g', c.goalMin || 0, 60, 5);
+    const dailyOn = el('input', { type: 'checkbox', id: 'gd-on', checked: !!c.dailyGoalMin });
+    const weeklyOn = el('input', { type: 'checkbox', id: 'g-on', checked: !!c.goalMin });
+    const sync = () => {
+      for (const x of [daily.hours, daily.mins]) x.disabled = !dailyOn.checked;
+      for (const x of [weekly.hours, weekly.mins]) x.disabled = !weeklyOn.checked;
+    };
+    dailyOn.addEventListener('change', sync);
+    weeklyOn.addEventListener('change', sync);
+    sync();
     const error = el('p', { class: 'error', hidden: true });
-    const save = (m) => {
+    const form = el('form', { novalidate: true },
+      el('h3', { text: `${c.name} · hedefler` }),
+      el('p', { class: 'muted small', text: 'İlerleme ana sayfadaki ders kartında görünür; hedefi tutunca kutlama gelir. Seri hedefi (Ayarlar → Seri) bundan ayrıdır.' }),
+      el('label', { class: 'goal-toggle' }, dailyOn, el('span', { text: 'Günlük hedef' })),
+      el('div', { class: 'form-field' }, el('div', { class: 'stepper' }, daily.hours, daily.mins)),
+      el('label', { class: 'goal-toggle' }, weeklyOn, el('span', { text: 'Haftalık hedef (hafta pazartesi başlar)' })),
+      el('div', { class: 'form-field' }, el('div', { class: 'stepper' }, weekly.hours, weekly.mins)),
+      error,
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'primary-btn', text: 'Kaydet' }),
+        el('button', { type: 'button', class: 'ghost-btn', text: 'Vazgeç', onclick: close })));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const d = dailyOn.checked ? daily.value() : 0;
+      const w = weeklyOn.checked ? weekly.value() : 0;
+      if ((dailyOn.checked && d === 0) || (weeklyOn.checked && w === 0)) {
+        error.textContent = 'Hedef 0 olamaz. İstemediğin hedefin işaretini kaldır.'; error.hidden = false; return;
+      }
       try {
-        M.setCourseGoal(state, c.id, m);
+        M.setCourseDailyGoal(state, c.id, d);
+        M.setCourseGoal(state, c.id, w);
         commit();
         close();
-        toast(m ? `${c.name}: haftalık hedef ${T.formatDuration(m * T.MINUTE)}.` : `${c.name}: hedef kaldırıldı.`);
+        const parts = [d ? `günlük ${T.formatDuration(d * T.MINUTE)}` : '', w ? `haftalık ${T.formatDuration(w * T.MINUTE)}` : ''].filter(Boolean);
+        toast(parts.length ? `${c.name}: ${parts.join(', ')} hedef.` : `${c.name}: hedefler kaldırıldı.`);
       } catch (err) {
         if (!(err instanceof M.DataError)) throw err;
         error.textContent = err.message; error.hidden = false;
       }
-    };
-    const form = el('form', { novalidate: true },
-      el('h3', { text: `${c.name} · haftalık hedef` }),
-      el('p', { class: 'muted small', text: 'Hafta pazartesi başlar. İlerleme ana sayfadaki ders kartında görünür.' }),
-      el('div', { class: 'form-field' }, 'Hedef', el('div', { class: 'stepper' }, hours, mins)),
-      error,
-      el('div', { class: 'actions' },
-        el('button', { type: 'submit', class: 'primary-btn', text: 'Kaydet' }),
-        c.goalMin ? el('button', { type: 'button', class: 'ghost-btn', text: 'Hedefi kaldır', onclick: () => save(0) }) : null,
-        el('button', { type: 'button', class: 'ghost-btn', text: 'Vazgeç', onclick: close })));
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const m = Number(hours.value) * 60 + Number(mins.value);
-      if (m === 0) { error.textContent = 'Hedef 0 olamaz. Kaldırmak için “Hedefi kaldır”a bas.'; error.hidden = false; return; }
-      save(m);
     });
     sheet.append(form);
   });
@@ -1483,6 +1506,7 @@ async function celebrateAll(list) {
   for (const x of list) {
     if (x.type === 'streak') await celebrateStreak(x);
     else if (x.type === 'goal') await celebrateGoal(x);
+    else if (x.type === 'daily') await celebrateGoal(x, true);
   }
 }
 
@@ -1504,7 +1528,7 @@ function celebrateStreak(x) {
   });
 }
 
-function celebrateGoal(x) {
+function celebrateGoal(x, daily = false) {
   const c = courseById(x.courseId);
   const col = safeColor(c?.color);
   const star = FX.svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' },
@@ -1515,8 +1539,10 @@ function celebrateGoal(x) {
   return FX.celebrate({
     kind: 'goal', accent: col,
     hero,
-    title: 'Haftalık hedef tamam!',
-    line: `Bu haftaki ${T.formatDuration(x.goalMin * T.MINUTE)} hedefini tutturdun. Hedef avcısı! 🎯`,
+    title: daily ? 'Günlük hedef tamam!' : 'Haftalık hedef tamam!',
+    line: daily
+      ? `Bugünkü ${T.formatDuration(x.goalMin * T.MINUTE)} hedefini tutturdun. Yarın da buradayız! 🎯`
+      : `Bu haftaki ${T.formatDuration(x.goalMin * T.MINUTE)} hedefini tutturdun. Hedef avcısı! 🎯`,
     extra: el('div', { class: 'cel-goal-extra' },
       el('span', { class: 'cel-course' }, dot(col), el('span', { text: c?.name ?? 'Ders' })),
       el('div', { class: 'cel-meter', 'aria-hidden': 'true' }, el('i'))),
