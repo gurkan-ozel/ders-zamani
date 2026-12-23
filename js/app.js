@@ -13,7 +13,7 @@ import * as Charts from './charts.js';
 import * as Focus from './focus.js';
 import * as Ambient from './ambient.js';
 
-export const APP_VERSION = '1.5.4'; // sw.js içindeki VERSION ile aynı tutulmalı
+export const APP_VERSION = '1.5.5'; // sw.js içindeki VERSION ile aynı tutulmalı
 const SELECTED_KEY = 'dersZamani.seciliDers';
 // Yeni dersler için canlı, birbiriyle uyumlu renkler (beyaz zeminde ≥3:1). Eski renkler aynen korunur.
 const UI_PALETTE = ['#0d9c8b', '#6a58e6', '#e0445a', '#3576dd', '#1d9a52',
@@ -1002,12 +1002,13 @@ function messageSheet(title, message, details = []) {
 const RATING_QUESTIONS = {
   overall: ['Genel olarak nasıl bir oturumdu?', '1 kötü · 10 harika'],
   boredom: ['Ne kadar sıkıldın?', '1 hiç · 10 çok'],
-  productivity: ['Ne kadar verim aldın?', '1 hiç · 10 çok'],
+  productivity: ['Verimlilik', '1 hiç · 10 çok'],
 };
 const MOOD_LABELS = ['Berbat', 'Kötü', 'İdare eder', 'İyi', 'Süper'];
 
 // Hepsi isteğe bağlı: seçili olana tekrar dokunmak seçimi kaldırır.
-function reflectionFields(initial = {}) {
+// Verimlilik ve yorum hep görünür; ruh hali ve diğer puanlar açılır bölümdedir.
+function reflectionFields(initial = {}, { expanded = false } = {}) {
   const val = {
     mood: initial.mood ?? null,
     ratings: { ...(initial.ratings || {}) },
@@ -1023,29 +1024,31 @@ function reflectionFields(initial = {}) {
   };
   const moodRow = toggleRow('mood-row', M.MOODS.map((m, i) => ({ text: m, 'aria-label': MOOD_LABELS[i], 'data-mood': i + 1 })),
     (i) => val.mood === i + 1, (i) => { val.mood = val.mood === i + 1 ? null : i + 1; });
-  const scales = M.RATING_KEYS.map((k) => el('div', { class: 'form-field scale-field', 'data-scale': k },
+  const scale = (k) => el('div', { class: 'form-field scale-field', 'data-scale': k },
     el('span', { class: 'scale-q' }, RATING_QUESTIONS[k][0], el('span', { class: 'scale-hint', text: RATING_QUESTIONS[k][1] })),
     toggleRow('scale-row', Array.from({ length: 10 }, (_, i) => ({ text: String(i + 1), 'aria-label': `${RATING_QUESTIONS[k][0]} ${i + 1}` })),
-      (i) => val.ratings[k] === i + 1, (i) => { if (val.ratings[k] === i + 1) delete val.ratings[k]; else val.ratings[k] = i + 1; })));
+      (i) => val.ratings[k] === i + 1, (i) => { if (val.ratings[k] === i + 1) delete val.ratings[k]; else val.ratings[k] = i + 1; }));
   const note = el('textarea', {
     class: 'input textarea', id: 'r-note', maxlength: M.MAX_NOTE, rows: 2,
     placeholder: 'Ne çalıştın? (örn. Ch. 4 problem seti)',
   });
   note.value = initial.note || '';
+  const hasExtras = !!(val.mood || val.ratings.overall || val.ratings.boredom);
   const node = el('div', { class: 'reflection' },
-    el('div', { class: 'form-field' }, 'Nasıl hissettin?', moodRow),
-    scales,
-    el('label', { class: 'form-field' }, 'Not', note));
+    scale('productivity'),
+    el('label', { class: 'form-field' }, 'Yorum', note),
+    el('details', { class: 'reflect-details', open: expanded || hasExtras },
+      el('summary', { text: 'Ruh hali ve diğer puanlar' }),
+      el('div', { class: 'form-field' }, 'Nasıl hissettin?', moodRow),
+      M.RATING_KEYS.filter((k) => k !== 'productivity').map(scale)));
   return { node, value: () => ({ note: note.value, mood: val.mood, ratings: { ...val.ratings } }) };
 }
-
-const hasReflection = (s) => !!(s.note || s.mood || (s.ratings && Object.keys(s.ratings).length));
 
 // Kronometre bitince açılır. Oturum zaten kaydedildi; bu pencere yalnızca değerlendirme ekler.
 function reflectionSheet(session) {
   openSheet((sheet, close) => {
     const c = courseById(session.courseId);
-    const f = reflectionFields(session);
+    const f = reflectionFields(session, { expanded: true });
     const ms = T.segmentsTotal(session.segments);
     const mins = Math.max(1, Math.round(ms / T.MINUTE));
     const t = now();
@@ -1114,8 +1117,7 @@ function editSessionSheet(s) {
         el('label', {}, 'Başlangıç', start)),
       el('div', { class: 'form-field' }, 'Süre', el('div', { class: 'stepper' }, hours, mins)),
       multi ? el('p', { class: 'muted small', text: `Bu kayıt ${s.segments.length} parçadan oluşuyor. Tarih, saat ya da süreyi değiştirirsen tek parçaya birleşir.` }) : null,
-      el('details', { class: 'reflect-details', open: hasReflection(s) },
-        el('summary', { text: 'Değerlendirme (isteğe bağlı)' }), f.node),
+      f.node,
       error,
       el('div', { class: 'actions' },
         el('button', { type: 'submit', class: 'primary-btn', text: 'Kaydet' }),
@@ -1173,8 +1175,7 @@ function manualSheet() {
       el('label', { class: 'form-field' }, 'Tarih', date),
       el('div', { class: 'form-field' }, 'Süre', el('div', { class: 'stepper' }, hours, mins)),
       el('label', { class: 'form-field' }, 'Başlangıç saati (isteğe bağlı)', startTime),
-      el('details', { class: 'reflect-details' },
-        el('summary', { text: 'Değerlendirme (isteğe bağlı)' }), f.node),
+      f.node,
       error,
       el('div', { class: 'actions' },
         el('button', { type: 'submit', class: 'primary-btn', text: 'Kaydet' }),
