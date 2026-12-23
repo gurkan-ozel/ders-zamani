@@ -65,6 +65,8 @@ const MIN = 60000;
     assert.match(await text(page, '.sheet .error'), /0 dakika/);
     ok('0 dakika reddedildi');
     await page.selectOption('#m-hours', '2');
+    await page.locator('.sheet [data-scale="productivity"] .scale-row button').nth(7).click();
+    await page.fill('#r-note', 'Ch. 4 bitti');
     await page.screenshot({ path: `${OUT}/02-calisma-ekle.png` });
     await page.click('.sheet button[type="submit"]');
     assert.equal(await page.locator('.sheet').count(), 0);
@@ -81,6 +83,13 @@ const MIN = 60000;
     assert.equal(await page.locator('.log-item').count(), 1);
     assert.equal(await text(page, '.log-item .badge'), 'Manuel kayıt');
     ok('Günlük’te “Manuel kayıt” etiketi');
+    assert.equal(await text(page, '.log-item .log-scores'), 'Verim 8');
+    assert.equal(await text(page, '.log-item .log-note'), 'Ch. 4 bitti');
+    await page.click('.log-item .log-title');
+    assert.equal(await page.inputValue('#r-note'), 'Ch. 4 bitti');
+    assert.equal(await page.locator('.sheet [data-scale="productivity"] [aria-pressed="true"]').innerText(), '8');
+    await page.click('.sheet .ghost-btn');
+    ok('Çalışma eklerken verilen verimlilik puanı ve yorum Günlük’te ve düzenlemede görünüyor');
 
     await tab(page, 'home');
     await page.click('[data-act="start"]');
@@ -269,8 +278,8 @@ const MIN = 60000;
     assert.equal(await text(page, '.top h1'), 'Ders Zamanı');
     assert.ok(await page.locator('.course-card').count() >= 2);
     const caches = await page.evaluate(() => caches.keys());
-    assert.deepEqual(caches, ['ders-zamani-1.5.4']);
-    ok('Çevrimdışı açılış (service worker, önbellek ders-zamani-1.5.4)');
+    assert.deepEqual(caches, ['ders-zamani-1.5.5']);
+    ok('Çevrimdışı açılış (service worker, önbellek ders-zamani-1.5.5)');
     await ctx.close();
   }
 
